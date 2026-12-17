@@ -1,0 +1,15 @@
+# Meeting Prep Agent - Cron Configuration
+# Copy these entries to your crontab: crontab -e
+# Or use the included Python scheduler script
+
+# Daily check for upcoming meetings (run at 8am)
+# 0 8 * * * cd /path/to/Meeting-Prep-Agent && python -m scripts.schedule_daily_briefings
+
+# Weekly digest (run Sunday at 7am)
+# 0 7 * * 0 cd /path/to/Meeting-Prep-Agent && python -m scripts.schedule_weekly_digest
+
+# Pre-meeting check (run every 30 minutes)
+# */30 * * * * cd /path/to/Meeting-Prep-Agent && python -m scripts.schedule_pre_meeting
+
+# Alternative: Using the app's scheduled tasks
+# See docs/scheduling.md for more details
