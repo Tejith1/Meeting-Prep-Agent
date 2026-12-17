@@ -7,14 +7,14 @@ from app.api import (
     auth, contacts, meetings, memory, assistant, dashboard,
     processing, decisions, action_items, commitments, followups,
     gap_detector, personalization, agenda, relationship_intelligence,
-    change_detection, weekly_reports
+    change_detection, weekly_reports, preparation
 )
 import os
 
 app = FastAPI(
     title="MeetMind API",
-    description="AI-powered Personal Meeting Intelligence Agent",
-    version="0.1.0",
+    description="AI-powered Personal Meeting Intelligence Agent with automatic meeting preparation",
+    version="0.2.0",
 )
 
 # CORS middleware
@@ -49,6 +49,9 @@ app.include_router(relationship_intelligence.router)
 app.include_router(change_detection.router)
 app.include_router(weekly_reports.router)
 
+# Register routers - Phase 4 (Automatic Meeting Preparation) - NEW INTEGRATION
+app.include_router(preparation.router)
+
 # Serve uploaded files
 os.makedirs("uploads", exist_ok=True)
 app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
@@ -61,7 +64,14 @@ async def startup():
 
 @app.get("/")
 async def root():
-    return {"message": "MeetMind API", "version": "0.1.0"}
+    return {"message": "MeetMind API", "version": "0.2.0", "phases": {
+        "phase_1": "foundation-mvp (completed)",
+        "phase_2": "persistent-memory (completed)",
+        "phase_3": "commitment-intelligence (my work)",
+        "phase_4": "meeting-preparation (my work)",
+        "phase_5": "post-meeting-intelligence (friend's work)",
+        "phase_6": "advanced-ai-innovations (friend's work)",
+    }}
 
 
 @app.get("/health")
@@ -121,4 +131,9 @@ async def docs_test():
         "GET /api/reports/weekly",
         "POST /api/reports/weekly/generate",
         "POST /api/reports/weekly/auto-generate",
+        # Phase 4 - Automatic Meeting Preparation (NEW)
+        "GET /api/preparation/briefings/upcoming",
+        "GET /api/preparation/briefings/next",
+        "GET /api/preparation/check",
+        "POST /api/preparation/trigger",
     ]}

@@ -535,3 +535,19 @@ class VoiceRespondResponse(BaseModel):
     response: str
     sources: List[SourceReference] = []
     conversation_id: UUID
+
+
+# Phase 4: Preparation Briefing Schema
+
+
+class PreparationBriefing(BaseModel):
+    meeting_id: UUID
+    meeting_title: str
+    meeting_date: datetime
+    participants: List[ContactResponse] = []
+    open_commitments: List[CommitmentResponse] = []
+    key_facts: List[Dict[str, Any]] = []
+    action_items: List[str] = []
+
+    class Config:
+        from_attributes = True
