@@ -1,0 +1,59 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --navy: 16 42 67;
+    --accent: 34 197 94;
+  }
+
+  body {
+    @apply bg-navy-950 text-navy-50;
+    font-family: 'Inter', system-ui, sans-serif;
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none;
+  }
+
+  .btn-primary {
+    @apply btn bg-navy-600 text-white hover:bg-navy-700 focus:ring-navy-500;
+  }
+
+  .btn-secondary {
+    @apply btn bg-navy-800 text-navy-100 hover:bg-navy-700 focus:ring-navy-500;
+  }
+
+  .btn-outline {
+    @apply btn border border-navy-600 text-navy-100 hover:bg-navy-800/50 focus:ring-navy-500;
+  }
+
+  .btn-danger {
+    @apply btn bg-red-600 text-white hover:bg-red-700 focus:ring-red-500;
+  }
+
+  .card {
+    @apply rounded-xl bg-navy-900 border border-navy-800 p-6 shadow-lg;
+  }
+
+  .input {
+    @apply block w-full rounded-lg border border-navy-700 bg-navy-950/50 px-3 py-2 text-navy-50 placeholder-navy-400 focus:border-accent-500 focus:outline-none focus:ring-1 focus:ring-accent-500;
+  }
+
+  .label {
+    @apply block text-sm font-medium text-navy-200 mb-1.5;
+  }
+
+  .text-balance {
+    text-wrap: balance;
+  }
+}
+
+@layer utilities {
+  .text-shadow {
+    text-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+  }
+}
