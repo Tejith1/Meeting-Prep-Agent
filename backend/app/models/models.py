@@ -1,10 +1,9 @@
 from datetime import datetime
 from typing import Optional, List
 from sqlalchemy import (
-    Column, String, Text, DateTime, ForeignKey, Integer, Enum as SAEnum,
-    Index, UniqueConstraint, JSON, Boolean
+    Column, String, Text, DateTime, ForeignKey, Integer, Float, Enum as SAEnum,
+    Index, UniqueConstraint, JSON, Boolean, Uuid as UUID
 )
-from sqlalchemy.dialects.postgresql import UUID, VECTOR
 from sqlalchemy.orm import relationship, declarative_base
 import uuid
 import enum
@@ -88,8 +87,8 @@ class Meeting(Base):
 
     user = relationship("User", back_populates="meetings")
     participants = relationship("MeetingParticipant", back_populates="meeting", cascade="all, delete-orphan")
-    transcript = relationship("Transcript", back_populates="meeting")
-    summary = relationship("MeetingSummary", back_populates="meeting")
+    transcript = relationship("Transcript", back_populates="meeting", foreign_keys="Transcript.meeting_id", uselist=False)
+    summary = relationship("MeetingSummary", back_populates="meeting", foreign_keys="MeetingSummary.meeting_id", uselist=False)
     memory_chunks = relationship("MemoryChunk", back_populates="meeting")
 
 
@@ -126,7 +125,7 @@ class Transcript(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
-    meeting = relationship("Meeting", back_populates="transcript")
+    meeting = relationship("Meeting", back_populates="transcript", foreign_keys=[meeting_id])
 
 
 class MeetingSummary(Base):
@@ -145,7 +144,7 @@ class MeetingSummary(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
-    meeting = relationship("Meeting", back_populates="summary")
+    meeting = relationship("Meeting", back_populates="summary", foreign_keys=[meeting_id])
 
 
 class MemoryChunk(Base):
@@ -172,7 +171,7 @@ class MemoryEmbedding(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     chunk_id = Column(UUID(as_uuid=True), ForeignKey("memory_chunks.id", ondelete="CASCADE"), nullable=False, unique=True)
-    embedding = Column(VECTOR(768), nullable=False)
+    embedding = Column(JSON, nullable=False)
     model_name = Column(String(100), nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
@@ -295,7 +294,12 @@ class Commitment(Base):
     contact = relationship("Contact", foreign_keys=[contact_id])
     owner = relationship("Contact", foreign_keys=[owner_id])
     meeting = relationship("Meeting")
-    events = relationship("CommitmentEvent", back_populates="commitment", cascade="all, delete-orphan")
+    events = relationship(
+        "CommitmentEvent",
+        primaryjoin="cast(Commitment.id, String) == foreign(CommitmentEvent.commitment_id)",
+        back_populates="commitment",
+        viewonly=True,
+    )
 
 
 class CommitmentEvent(Base):
@@ -313,6 +317,12 @@ class CommitmentEvent(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     meeting = relationship("Meeting")
+    commitment = relationship(
+        "Commitment",
+        primaryjoin="cast(Commitment.id, String) == foreign(CommitmentEvent.commitment_id)",
+        back_populates="events",
+        viewonly=True,
+    )
 
 
 class FollowUpDraft(Base):

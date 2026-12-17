@@ -1,18 +1,18 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { useRouter } from "next/navigation"
+import { useParams } from "next/navigation"
 import {
   Plus, Trash2, Edit2, GripVertical, CheckCircle, XCircle,
-  AlertTriangle, Clock, Brain, ListOrdered
+  AlertTriangle, Clock, Brain, ListOrdered, ChevronRight
 } from "lucide-react"
 import Link from "next/link"
 import { api } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 
 export default function MeetingAgendaPage() {
-  const router = useRouter()
-  const id = (router as any).query?.id || ""
+  const params = useParams()
+  const id = (params?.id as string) || ""
 
   const [meeting, setMeeting] = useState<any>(null)
   const [agenda, setAgenda] = useState<any>(null)
@@ -45,7 +45,7 @@ export default function MeetingAgendaPage() {
   const handleGenerate = async () => {
     setGenerating(true)
     try {
-      const res = await api.generateAgenda(id, { purpose: meeting.description })
+      const res = await api.generateAgenda(id, meeting?.description)
       if (!res.ok) throw new Error("Failed to generate agenda")
       setAgenda(await res.json())
     } catch (e: any) {
@@ -59,7 +59,7 @@ export default function MeetingAgendaPage() {
     if (!newItem.description.trim()) return
     if (!agenda) {
       // Create agenda first
-      const res = await api.generateAgenda(id, { purpose: meeting.description })
+      const res = await api.generateAgenda(id, meeting?.description)
       if (res.ok) {
         setAgenda(await res.json())
       }

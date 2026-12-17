@@ -22,7 +22,7 @@ from app.schemas.schemas import (
 )
 from app.services.memory_service import MemoryService
 from app.services.retrieval_service import RetrievalService
-from app.services.relationship_intelligence import RelationshipIntelligenceService
+from app.services.relationship_intelligence import RelationshipIntelligence as RelationshipIntelligenceService
 from app.services.personalization import PersonalizationEngine
 
 

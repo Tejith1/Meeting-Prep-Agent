@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { Mail, Lock, User, ArrowRight, ShieldCheck } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { useAuth } from "@/context/auth-context"
 
 export default function RegisterPage() {
   const [formData, setFormData] = useState({
@@ -16,6 +17,7 @@ export default function RegisterPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
   const router = useRouter()
+  const { register } = useAuth()
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -25,27 +27,13 @@ export default function RegisterPage() {
       return
     }
     setLoading(true)
-    try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"}/api/auth/register`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: formData.email,
-          password: formData.password,
-          full_name: formData.full_name,
-        }),
-      })
-      if (!res.ok) {
-        const err = await res.json()
-        setError(err.detail || "Registration failed")
-        return
-      }
-      router.push("/login")
-    } catch {
-      setError("An unexpected error occurred")
-    } finally {
-      setLoading(false)
+    const result = await register(formData.email, formData.password, formData.full_name)
+    setLoading(false)
+    if (!result.ok) {
+      setError(result.error || "Registration failed")
+      return
     }
+    router.push("/dashboard")
   }
 
   return (
@@ -131,11 +119,7 @@ export default function RegisterPage() {
             className="w-full py-3 bg-navy-600 hover:bg-navy-700 text-white font-medium disabled:opacity-50"
             disabled={loading}
           >
-            {loading ? (
-              <ArrowRight className="w-4 h-4 animate-spin" />
-            ) : (
-              <></>
-            )}
+            {loading && <ArrowRight className="w-4 h-4 mr-2 animate-spin" />}
             Create account
           </Button>
         </form>

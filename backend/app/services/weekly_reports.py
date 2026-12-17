@@ -7,8 +7,10 @@ Generates a weekly summary of meeting activity, commitments, and priorities.
 from typing import List, Optional, Dict, Any
 from uuid import UUID
 from datetime import datetime, timedelta
+from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, func
+from app.db.base import get_db
 
 from app.models.models import (
     Meeting, Commitment, ActionItem, WeeklyReport, User, MeetingSummary
@@ -293,5 +295,5 @@ Write a 2-3 paragraph professional summary highlighting the most important devel
         return await self.generate_report(user_id, start, end)
 
 
-async def get_weekly_report_generator(db: AsyncSession) -> WeeklyReportGenerator:
+async def get_weekly_report_generator(db: AsyncSession = Depends(get_db)) -> WeeklyReportGenerator:
     return WeeklyReportGenerator(db)

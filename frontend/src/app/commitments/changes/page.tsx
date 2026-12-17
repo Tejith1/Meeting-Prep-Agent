@@ -208,7 +208,7 @@ export default function CommitmentChangesPage() {
       )}
 
       {/* Empty state */}
-      {Object.values(changes).every(arr => !arr || arr.length === 0) && (
+      {Object.values(changes).every((arr: any) => !arr || arr.length === 0) && (
         <div className="card text-center py-16">
           <div className="w-24 h-24 rounded-full bg-green-900/20 flex items-center justify-center mx-auto mb-6 text-green-400">
             <CheckCircle className="w-10 h-10" />

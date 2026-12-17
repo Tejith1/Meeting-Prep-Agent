@@ -8,8 +8,10 @@ and observed interactions.
 from typing import List, Optional, Dict, Any
 from uuid import UUID
 from datetime import datetime
+from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_
+from app.db.base import get_db
 
 from app.models.models import User, UserMeetingPreference, Meeting, MeetingSummary
 from app.services.gemini_service import gemini_service
@@ -223,5 +225,5 @@ class PersonalizationEngine:
         return data
 
 
-async def get_personalization_engine(db: AsyncSession) -> PersonalizationEngine:
+async def get_personalization_engine(db: AsyncSession = Depends(get_db)) -> PersonalizationEngine:
     return PersonalizationEngine(db)

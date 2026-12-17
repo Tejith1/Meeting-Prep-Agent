@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { Plus, Search, UserPlus, Trash2, Edit2 } from "lucide-react"
+import { Plus, Search, UserPlus, Users, Trash2, Edit2 } from "lucide-react"
 import Link from "next/link"
 import { api, Contact } from "@/lib/api"
 import { Button } from "@/components/ui/button"
@@ -22,7 +22,7 @@ export default function ContactsPage() {
     try {
       const res = await api.getContacts({ search, limit: 100 })
       const data = await res.json()
-      setContacts(data)
+      setContacts(res.ok && Array.isArray(data) ? data : [])
     } catch {
       setContacts([])
     } finally {

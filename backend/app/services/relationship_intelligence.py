@@ -7,8 +7,10 @@ Provides transparent interaction analytics for each contact.
 from typing import List, Optional, Dict, Any
 from uuid import UUID
 from datetime import datetime, timedelta
+from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, func, extract
+from app.db.base import get_db
 
 from app.models.models import (
     Contact, Meeting, Commitment, ActionItem, MeetingSummary,
@@ -314,5 +316,5 @@ Return ONLY valid JSON:
         await self.db.flush()
 
 
-async def get_relationship_intelligence(db: AsyncSession) -> RelationshipIntelligence:
+async def get_relationship_intelligence(db: AsyncSession = Depends(get_db)) -> RelationshipIntelligence:
     return RelationshipIntelligence(db)

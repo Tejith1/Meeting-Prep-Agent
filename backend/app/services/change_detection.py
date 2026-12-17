@@ -7,8 +7,10 @@ Detects and tracks changes to commitments across meetings.
 from typing import List, Optional, Dict, Any
 from uuid import UUID
 from datetime import datetime, timedelta
+from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, or_
+from app.db.base import get_db
 
 from app.models.models import Commitment, CommitmentEvent, Meeting
 from app.services.gemini_service import gemini_service
@@ -258,5 +260,5 @@ Return ONLY valid JSON:
         return timeline
 
 
-async def get_change_detector(db: AsyncSession) -> CommitmentChangeDetector:
+async def get_change_detector(db: AsyncSession = Depends(get_db)) -> CommitmentChangeDetector:
     return CommitmentChangeDetector(db)

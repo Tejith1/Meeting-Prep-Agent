@@ -9,7 +9,7 @@ from sqlalchemy.orm import selectinload
 from app.db.base import get_db
 from app.core.auth import get_current_user
 from app.models.models import Meeting, Contact, User, MeetingParticipant, Transcript, MeetingSummary, TranscriptStatus, MeetingStatus
-from app.schemas.schemas import MeetingCreate, MeetingUpdate, MeetingResponse, MeetingDetailResponse, TranscriptResponse, MeetingSummaryResponse
+from app.schemas.schemas import MeetingCreate, MeetingUpdate, MeetingResponse, MeetingDetailResponse, TranscriptResponse, TranscriptTextResponse, MeetingSummaryResponse
 from app.services.transcript_processor import transcript_processor
 from app.services.gemini_service import gemini_service
 from app.services.memory_service import MemoryService

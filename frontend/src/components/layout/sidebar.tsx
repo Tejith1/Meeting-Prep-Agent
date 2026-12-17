@@ -9,9 +9,10 @@ import {
   FileText,
   Brain,
   LogOut,
+  LogIn,
   Menu,
-  ChevronRight,
 } from "lucide-react"
+import { useAuth } from "@/context/auth-context"
 
 const navigation = [
   { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
@@ -23,6 +24,7 @@ const navigation = [
 
 export function Sidebar() {
   const pathname = usePathname()
+  const { isLoggedIn, user, loading, logout } = useAuth()
 
   return (
     <aside className="fixed lg:relative lg:w-64 bg-navy-900 border-r border-navy-800 flex flex-col z-20">
@@ -54,17 +56,33 @@ export function Sidebar() {
         })}
       </nav>
 
-      <div className="p-3 border-t border-navy-800 shrink-0">
-        <button
-          className="w-full flex items-center gap-2 px-3 py-2 text-sm font-medium text-red-300 hover:bg-red-600/20 rounded-lg transition-colors"
-          onClick={() => {
-            localStorage.removeItem("token")
-            window.location.href = "/login"
-          }}
-        >
-          <LogOut className="w-4 h-4" />
-          Sign out
-        </button>
+      <div className="p-3 border-t border-navy-800 shrink-0 space-y-2">
+        {!loading && (
+          isLoggedIn ? (
+            <>
+              {user?.email && (
+                <div className="px-3 py-1.5 text-xs text-navy-400 truncate">
+                  Signed in as <span className="text-navy-200 font-medium">{user.email}</span>
+                </div>
+              )}
+              <button
+                className="w-full flex items-center gap-2 px-3 py-2 text-sm font-medium text-red-300 hover:bg-red-600/20 rounded-lg transition-colors"
+                onClick={logout}
+              >
+                <LogOut className="w-4 h-4" />
+                Logout
+              </button>
+            </>
+          ) : (
+            <Link
+              href="/login"
+              className="w-full flex items-center gap-2 px-3 py-2 text-sm font-medium text-accent-300 hover:bg-navy-800 rounded-lg transition-colors"
+            >
+              <LogIn className="w-4 h-4" />
+              Login
+            </Link>
+          )
+        )}
       </div>
     </aside>
   )

@@ -61,7 +61,7 @@ export default function MemoryPage() {
             <input
               type="text"
               placeholder="Contact ID (optional)"
-              value={contactId}
+              value={contactId || ""}
               onChange={(e) => setContactId(e.target.value || null)}
               className="w-full md:w-48 pr-4 py-2.5 rounded-lg border border-navy-700 bg-navy-950 text-navy-50 placeholder-navy-400 focus:border-accent-500 focus:outline-none focus:ring-1 focus:ring-accent-500"
             />

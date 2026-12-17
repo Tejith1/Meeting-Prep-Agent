@@ -1,25 +1,28 @@
 "use client"
 
 import * as React from "react"
-import { ToastProvider as PrimitivetToastProvider, ToastActionElement, ToastProps } from "@/components/ui/use-toast"
-import { Toast as ToastPrimitive } from "@/components/ui/sonner"
+import { Toaster as HotToaster } from "react-hot-toast"
+import { toast as sonnerToast } from "@/components/ui/sonner"
 
-export { ToastActionElement, ToastProps }
-
-export function ToastProvider(props: React.ComponentPropsWithoutRef<typeof PrimitivetToastProvider>) {
-  return <PrimitivetToastProvider {...props} />
+export type ToastProps = {
+  title?: string
+  description?: string
 }
 
-export { ToastActionElement as ToastAction }
+export type ToastActionElement = React.ReactElement
 
-import { toast as sonnerToast } from "@/components/ui/sonner"
+export function ToastProvider({ children }: { children: React.ReactNode }) {
+  return (
+    <>
+      {children}
+      <HotToaster position="bottom-right" />
+    </>
+  )
+}
 
 export function useToast() {
   return {
-    toast: (props: { title?: string; description?: string; action?: React.ReactNode }) =>
-      sonnerToast(props.title ?? "", {
-        description: props.description,
-        action: props.action,
-      }),
+    toast: (props: { title?: string; description?: string }) =>
+      sonnerToast(props.title ?? "", { description: props.description }),
   }
 }

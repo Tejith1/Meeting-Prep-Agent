@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from app.core.config import settings
-from app.db.base import engine, AsyncSessionLocal, init_db
+from app.db.base import init_db
 from app.api import (
     auth, contacts, meetings, memory, assistant, dashboard,
     processing, decisions, action_items, commitments, followups,

@@ -275,7 +275,7 @@ export default function ContactInsightsPage() {
                       "bg-navy-800 text-navy-300"
                     }`}
                   >
-                    {status}: {count}
+                    {status}: {String(count)}
                   </span>
                 ))}
               </div>

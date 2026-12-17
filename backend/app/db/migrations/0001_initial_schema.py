@@ -7,6 +7,7 @@ Create Date: 2024-01-01
 from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
+from pgvector.sqlalchemy import Vector
 
 # revision identifiers
 revision = "0001_initial_schema"
@@ -121,7 +122,7 @@ def upgrade():
         "memory_embeddings",
         sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
         sa.Column("chunk_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("memory_chunks.id", ondelete="CASCADE"), nullable=False, unique=True),
-        sa.Column("embedding", postgresql.Vector(768), nullable=False),
+        sa.Column("embedding", Vector(768), nullable=False),
         sa.Column("model_name", sa.String(length=100), nullable=False),
         sa.Column("created_at", sa.DateTime(), server_default=sa.func.now(), nullable=False),
     )

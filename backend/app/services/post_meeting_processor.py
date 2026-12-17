@@ -15,8 +15,10 @@ import json
 import uuid
 from datetime import datetime
 from typing import List, Optional, Dict, Any, Tuple
+from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, or_, func
+from app.db.base import get_db
 
 from app.models.models import (
     Meeting, Transcript, MeetingSummary, MemoryChunk, Contact,
@@ -703,5 +705,5 @@ Subject: <subject>
             return None
 
 
-async def get_post_meeting_processor(db: AsyncSession) -> PostMeetingProcessor:
+async def get_post_meeting_processor(db: AsyncSession = Depends(get_db)) -> PostMeetingProcessor:
     return PostMeetingProcessor(db)

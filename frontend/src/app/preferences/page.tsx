@@ -5,7 +5,7 @@ import { Settings, Brain, RefreshCw, Save, Trash2, Edit2 } from "lucide-react"
 import { api } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 
-const PREFERENCE_DEFAULTS = {
+const PREFERENCE_DEFAULTS: Record<string, { label: string; type: string; options?: string[]; default: any }> = {
   briefing_length: { label: "Briefing Length", type: "select", options: ["concise", "standard", "detailed"], default: "standard" },
   briefing_format: { label: "Briefing Format", type: "select", options: ["bullet_points", "narrative", "structured"], default: "structured" },
   preferred_tone: { label: "Preferred Tone", type: "select", options: ["formal", "casual", "friendly", "executive"], default: "professional" },
@@ -160,7 +160,7 @@ export default function PreferencesPage() {
               type={config.type}
               options={config.options}
               value={preferences[key] || config.default}
-              onChange={(v) => handleChange(key, v)}
+              onChange={(v: any) => handleChange(key, v)}
               onSave={() => handleSave(key)}
               onDelete={() => handleDelete(key)}
               saving={saving === key}

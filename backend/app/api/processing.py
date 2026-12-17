@@ -30,7 +30,7 @@ router = APIRouter(prefix="/api/meetings", tags=["post-meeting-processing"])
 async def process_meeting(
     meeting_id: UUID,
     background_tasks: BackgroundTasks,
-    request: MeetingProcessRequest = MeetingProcessRequest(),
+    request: Optional[MeetingProcessRequest] = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     processor: PostMeetingProcessor = Depends(get_post_meeting_processor),
@@ -48,7 +48,7 @@ async def process_meeting(
         raise HTTPException(status_code=404, detail="Meeting not found")
 
     # Start or resume processing
-    job_id = await processor.start_processing(meeting_id, current_user.id, request.job_type)
+    job_id = await processor.start_processing(meeting_id, current_user.id, request.job_type if request else "full_pipeline")
 
     # Run the pipeline
     result_data = await processor.run_pipeline(uuid.UUID(job_id))

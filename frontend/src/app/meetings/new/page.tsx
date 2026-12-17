@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { ArrowLeft, Calendar, Clock, Users } from "lucide-react"
@@ -25,7 +25,7 @@ export default function NewMeetingPage() {
     })
       .then((res) => res.json())
       .then((data: any) => {
-        setContacts(data.map((c: any) => ({ id: c.id, full_name: c.full_name })))
+        setContacts(Array.isArray(data) ? data.map((c: any) => ({ id: c.id, full_name: c.full_name })) : [])
         setContactLoading(false)
       })
       .catch(() => setContactLoading(false))

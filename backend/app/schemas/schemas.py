@@ -461,7 +461,7 @@ class ProcessingJobResponse(BaseModel):
 
 
 class MeetingProcessRequest(BaseModel):
-    meeting_id: UUID
+    meeting_id: Optional[UUID] = None
     job_type: str = "full_pipeline"
 
 

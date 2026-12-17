@@ -1,15 +1,8 @@
 "use client"
 
-import * as React from "react"
-import * as SonnerPrimitive from "sonner"
-import { useToast as useSonner } from "sonner"
+import hotToast from "react-hot-toast"
 
-export { SonnerPrimitive }
-export { useSonner }
-
-export function toast(message: string, options?: { description?: string; action?: React.ReactNode }) {
-  return SonnerPrimitive.toast(message, {
-    description: options?.description,
-    action: options?.action,
-  })
+export function toast(message: string, options?: { description?: string }) {
+  const text = options?.description ? `${message}: ${options.description}` : message
+  return hotToast(text)
 }

@@ -8,8 +8,10 @@ in upcoming meetings.
 from typing import List, Optional, Dict, Any
 from uuid import UUID
 from datetime import datetime, timedelta
+from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_
+from app.db.base import get_db
 
 from app.models.models import Meeting, Contact, MemoryChunk, ActionItem, Commitment, User, MeetingParticipant
 from app.models.models import MeetingSummary
@@ -220,5 +222,5 @@ class MeetingGapDetector:
         return False
 
 
-async def get_gap_detector(db: AsyncSession) -> MeetingGapDetector:
+async def get_gap_detector(db: AsyncSession = Depends(get_db)) -> MeetingGapDetector:
     return MeetingGapDetector(db)

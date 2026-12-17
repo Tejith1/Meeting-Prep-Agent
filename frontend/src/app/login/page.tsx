@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { Mail, Lock, ArrowRight, ShieldCheck, Users } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { useAuth } from "@/context/auth-context"
 
 export default function LoginPage() {
   const [email, setEmail] = useState("")
@@ -12,30 +13,19 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
   const router = useRouter()
+  const { login, isLoggedIn, user, logout } = useAuth()
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError("")
     setLoading(true)
-    try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"}/api/auth/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
-      })
-      if (!res.ok) {
-        const err = await res.json()
-        setError(err.detail || "Login failed")
-        return
-      }
-      const data = await res.json()
-      localStorage.setItem("token", data.access_token)
-      router.push("/dashboard")
-    } catch {
-      setError("An unexpected error occurred")
-    } finally {
-      setLoading(false)
+    const result = await login(email, password)
+    setLoading(false)
+    if (!result.ok) {
+      setError(result.error || "Login failed")
+      return
     }
+    router.push("/dashboard")
   }
 
   return (
@@ -48,6 +38,16 @@ export default function LoginPage() {
           <h1 className="text-2xl font-bold text-navy-50">Welcome back</h1>
           <p className="text-navy-400 text-sm mt-2">Sign in to access your meeting memory</p>
         </div>
+
+        {isLoggedIn && (
+          <div className="mb-6 rounded-lg bg-emerald-500/10 border border-emerald-500/30 p-3 text-sm text-emerald-300 flex items-center justify-between gap-2">
+            <span>Already logged in{user?.email ? ` as ${user.email}` : ""}.</span>
+            <div className="flex items-center gap-2 shrink-0">
+              <Link href="/dashboard" className="underline font-medium">Dashboard</Link>
+              <button onClick={logout} className="text-red-300 underline font-medium">Logout</button>
+            </div>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
@@ -93,17 +93,13 @@ export default function LoginPage() {
             className="w-full py-3 bg-navy-600 hover:bg-navy-700 text-white font-medium disabled:opacity-50"
             disabled={loading}
           >
-            {loading ? (
-              <ArrowRight className="w-4 h-4 animate-spin" />
-            ) : (
-              <></>
-            )}
+            {loading && <ArrowRight className="w-4 h-4 mr-2 animate-spin" />}
             Sign in
           </Button>
         </form>
 
         <p className="mt-6 text-center text-sm text-navy-400">
-          Don't have an account?{" "}
+          Don&apos;t have an account?{" "}
           <Link href="/register" className="text-accent-400 hover:text-accent-300 font-medium">
             Create an account
           </Link>
@@ -112,7 +108,10 @@ export default function LoginPage() {
         <div className="mt-8 pt-6 border-t border-navy-800 text-center">
           <p className="text-xs text-navy-500 uppercase tracking-wider mb-3">Or continue with</p>
           <div className="flex justify-center gap-3">
-            <button className="flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-navy-700 bg-navy-800 text-navy-300 hover:bg-navy-700 transition-colors">
+            <button
+              type="button"
+              className="flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-navy-700 bg-navy-800 text-navy-300 hover:bg-navy-700 transition-colors"
+            >
               <Users className="w-4 h-4" />
               <span className="text-xs font-medium">Continue with Google</span>
             </button>

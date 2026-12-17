@@ -21,6 +21,8 @@ export const api = {
     request('/api/auth/register', { method: 'POST', body: JSON.stringify({ email, password, full_name }) }),
   login: (email: string, password: string) =>
     request('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
+  logout: () => request('/api/auth/logout', { method: 'POST' }),
+  me: () => request('/api/auth/me'),
 
   // Contacts
   getContacts: (params?: { search?: string; limit?: number; offset?: number }) => {
@@ -38,7 +40,6 @@ export const api = {
     const qs = query ? `?query=${encodeURIComponent(query)}` : ''
     return request(`/api/contacts/${id}/memory${qs}`)
   },
-  getContactGaps: (id: string) => request(`/api/contacts/${id}/gaps`),
 
   // Meetings
   getMeetings: (params?: { search?: string; status?: string; limit?: number; offset?: number }) => {
@@ -102,15 +103,6 @@ export const api = {
     request('/api/followups/generate', { method: 'POST', body: JSON.stringify({ meeting_id: meetingId }) }),
   approveFollowup: (draftId: string) =>
     request(`/api/followups/${draftId}/approve`, { method: 'POST' }),
-
-  // Dashboard
-  getDashboardStats: () => request('/api/dashboard/stats'),
-
-  // Memory
-  searchMemory: (data: any) =>
-    request('/api/memory/search', { method: 'POST', body: JSON.stringify(data) }),
-  getMeetingMemory: (meetingId: string) =>
-    request(`/api/memory/meeting/${meetingId}`),
 
   // Gap Detector
   getContactGaps: (contactId: string, upcomingMeetingId?: string) => {
@@ -230,4 +222,10 @@ export type MemoryChunk = {
   meeting_date: string
   chunk_sequence: number
   created_at: string
+}
+
+export type ChatResponse = {
+  conversation_id: string
+  response: string
+  sources?: any[]
 }

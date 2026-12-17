@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState, useRef } from "react"
-import { Send, RefreshCw, ChevronRight, Clock, User, Link2 } from "lucide-react"
+import { Send, RefreshCw, ChevronRight, Clock, User, Link2, Brain } from "lucide-react"
 import { api, ChatResponse } from "@/lib/api"
 
 const SUGGESTED_QUESTIONS = [

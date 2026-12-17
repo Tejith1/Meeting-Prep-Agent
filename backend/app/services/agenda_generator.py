@@ -9,8 +9,10 @@ import uuid
 from typing import List, Optional, Dict, Any
 from uuid import UUID
 from datetime import datetime
+from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_
+from app.db.base import get_db
 
 from app.models.models import (
     Meeting, MeetingAgenda, MeetingAgendaItem, Contact,
@@ -357,5 +359,5 @@ class AgendaItem:
         }
 
 
-async def get_agenda_generator(db: AsyncSession) -> AgendaGenerator:
+async def get_agenda_generator(db: AsyncSession = Depends(get_db)) -> AgendaGenerator:
     return AgendaGenerator(db)

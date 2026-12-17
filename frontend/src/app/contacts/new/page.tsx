@@ -3,7 +3,7 @@
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
-import { Mail, Building2, Briefcase, Phone, ArrowLeft } from "lucide-react"
+import { Mail, Building2, Briefcase, Phone, ArrowLeft, UserPlus } from "lucide-react"
 import { Button } from "@/components/ui/button"
 
 export default function NewContactPage() {
