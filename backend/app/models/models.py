@@ -203,3 +203,224 @@ class ConversationMessage(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     session = relationship("ConversationSession", back_populates="messages")
+
+
+# ── Phase 5 & 6 Models ──
+
+
+class MeetingProcessingJob(Base):
+    """Tracks post-meeting processing pipeline status."""
+
+    __tablename__ = "meeting_processing_jobs"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    meeting_id = Column(UUID(as_uuid=True), ForeignKey("meetings.id", ondelete="CASCADE"), nullable=False, index=True)
+    job_type = Column(String(50), nullable=False)
+    status = Column(String(30), nullable=False, default="uploaded")  # uploaded, processing, awaiting_review, completed, failed
+    error_message = Column(Text, nullable=True)
+    retry_count = Column(Integer, default=0)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    completed_at = Column(DateTime, nullable=True)
+
+    user = relationship("User")
+    meeting = relationship("Meeting")
+
+
+class Decision(Base):
+    """A decision extracted from a meeting transcript."""
+
+    __tablename__ = "decisions"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    meeting_id = Column(UUID(as_uuid=True), ForeignKey("meetings.id", ondelete="CASCADE"), nullable=False, index=True)
+    description = Column(Text, nullable=False)
+    source_reference = Column(String(500), nullable=True)
+    confidence = Column(Float, default=0.5)
+    review_status = Column(String(30), default="pending")  # pending, approved, edited, rejected
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    user = relationship("User")
+    meeting = relationship("Meeting")
+
+
+class ActionItem(Base):
+    """An action item extracted from a meeting."""
+
+    __tablename__ = "action_items"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    meeting_id = Column(UUID(as_uuid=True), ForeignKey("meetings.id", ondelete="CASCADE"), nullable=False, index=True)
+    contact_id = Column(UUID(as_uuid=True), ForeignKey("contacts.id", ondelete="SET NULL"), nullable=True, index=True)
+    commitment_id = Column(UUID(as_uuid=True), ForeignKey("commitments.id", ondelete="SET NULL"), nullable=True, index=True)
+    description = Column(Text, nullable=False)
+    owner_id = Column(UUID(as_uuid=True), ForeignKey("contacts.id", ondelete="SET NULL"), nullable=True)
+    deadline = Column(DateTime, nullable=True)
+    priority = Column(Integer, default=3)
+    status = Column(String(30), default="pending")  # pending, in_progress, completed, cancelled, overdue
+    source_reference = Column(String(500), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    user = relationship("User")
+    meeting = relationship("Meeting")
+    contact = relationship("Contact", foreign_keys=[contact_id])
+    owner = relationship("Contact", foreign_keys=[owner_id])
+
+
+class Commitment(Base):
+    """A commitment extracted from a meeting (Phase 5 extension)."""
+
+    __tablename__ = "commitments"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    contact_id = Column(UUID(as_uuid=True), ForeignKey("contacts.id", ondelete="SET NULL"), nullable=True, index=True)
+    meeting_id = Column(UUID(as_uuid=True), ForeignKey("meetings.id", ondelete="SET NULL"), nullable=True, index=True)
+    description = Column(Text, nullable=False)
+    status = Column(String(30), default="active")  # active, completed, cancelled, missed
+    deadline = Column(DateTime, nullable=True)
+    owner_id = Column(UUID(as_uuid=True), ForeignKey("contacts.id", ondelete="SET NULL"), nullable=True)
+    priority = Column(Integer, default=3)
+    category = Column(String(100), nullable=True)
+    source_reference = Column(String(500), nullable=True)
+    confidence = Column(Float, default=0.5)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    completed_at = Column(DateTime, nullable=True)
+
+    user = relationship("User")
+    contact = relationship("Contact", foreign_keys=[contact_id])
+    owner = relationship("Contact", foreign_keys=[owner_id])
+    meeting = relationship("Meeting")
+    events = relationship("CommitmentEvent", back_populates="commitment", cascade="all, delete-orphan")
+
+
+class CommitmentEvent(Base):
+    """Records changes to a commitment for audit/history."""
+
+    __tablename__ = "commitment_events"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    commitment_id = Column(String(36), nullable=False, index=True)  # stored as text for flexibility
+    event_type = Column(String(50), nullable=False)  # deadline_changed, owner_changed, completed, superseded, contradictory
+    previous_value = Column(JSON, nullable=True)
+    new_value = Column(JSON, nullable=True)
+    source_meeting_id = Column(UUID(as_uuid=True), ForeignKey("meetings.id", ondelete="SET NULL"), nullable=True)
+    source_reference = Column(String(500), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    meeting = relationship("Meeting")
+
+
+class FollowUpDraft(Base):
+    """A draft follow-up email awaiting user approval."""
+
+    __tablename__ = "followup_drafts"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    contact_id = Column(UUID(as_uuid=True), ForeignKey("contacts.id", ondelete="CASCADE"), nullable=True, index=True)
+    meeting_id = Column(UUID(as_uuid=True), ForeignKey("meetings.id", ondelete="CASCADE"), nullable=True, index=True)
+    subject = Column(String(500), nullable=True)
+    body = Column(Text, nullable=True)
+    status = Column(String(30), default="draft")  # draft, edited, approved, sent, cancelled
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    user = relationship("User")
+    contact = relationship("Contact")
+    meeting = relationship("Meeting")
+
+
+class UserMeetingPreference(Base):
+    """Learned or configured meeting preferences for a user."""
+
+    __tablename__ = "user_meeting_preferences"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    preference_key = Column(String(100), nullable=False)
+    preference_value = Column(JSON, nullable=False)
+    source = Column(String(50), default="manual")  # manual, learned
+    confidence = Column(Float, default=1.0)
+    user_verified = Column(Boolean, default=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "preference_key", name="uq_user_preference_key"),
+    )
+
+    user = relationship("User")
+
+
+class MeetingAgenda(Base):
+    """A generated meeting agenda."""
+
+    __tablename__ = "meeting_agendas"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    meeting_id = Column(UUID(as_uuid=True), ForeignKey("meetings.id", ondelete="CASCADE"), nullable=False, index=True)
+    agenda_content = Column(JSON, default=list)
+    status = Column(String(30), default="draft")  # draft, finalized, completed
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    user = relationship("User")
+    meeting = relationship("Meeting")
+
+
+class MeetingAgendaItem(Base):
+    """An individual item within a meeting agenda."""
+
+    __tablename__ = "meeting_agenda_items"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    agenda_id = Column(UUID(as_uuid=True), ForeignKey("meeting_agendas.id", ondelete="CASCADE"), nullable=False)
+    description = Column(Text, nullable=False)
+    reason = Column(Text, nullable=True)
+    source_reference = Column(String(500), nullable=True)
+    status = Column(String(30), default="pending")  # pending, discussed, skipped
+    order_index = Column(Integer, default=0)
+
+    agenda = relationship("MeetingAgenda")
+
+
+class WeeklyReport(Base):
+    """A weekly meeting intelligence report."""
+
+    __tablename__ = "weekly_reports"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    period_start = Column(DateTime, nullable=False)
+    period_end = Column(DateTime, nullable=False)
+    report_content = Column(JSON, nullable=False)
+    status = Column(String(30), default="generated")
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    user = relationship("User")
+
+
+class ContactInsight(Base):
+    """AI-generated insight about a contact relationship."""
+
+    __tablename__ = "contact_insights"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    contact_id = Column(UUID(as_uuid=True), ForeignKey("contacts.id", ondelete="CASCADE"), nullable=False, index=True)
+    insight_type = Column(String(50), nullable=False)
+    insight_content = Column(JSON, nullable=False)
+    source_reference = Column(String(500), nullable=True)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "contact_id", "insight_type", name="uq_user_contact_insight_type"),
+    )
+
+    user = relationship("User")
+    contact = relationship("Contact")

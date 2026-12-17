@@ -256,3 +256,282 @@ class Token(BaseModel):
 
 class TokenData(BaseModel):
     user_id: Optional[UUID] = None
+
+
+# ── Phase 5 & 6 Schemas ──
+
+
+class ProcessingStatus(str, Enum):
+    UPLOADED = "uploaded"
+    PROCESSING = "processing"
+    AWAITING_REVIEW = "awaiting_review"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
+class DecisionResponse(BaseModel):
+    id: UUID
+    user_id: UUID
+    meeting_id: UUID
+    description: str
+    source_reference: Optional[str] = None
+    confidence: float
+    review_status: str
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class DecisionReview(BaseModel):
+    review_status: str = Field(..., pattern="^(approved|edited|rejected)$")
+    description: Optional[str] = None
+
+
+class ActionItemResponse(BaseModel):
+    id: UUID
+    user_id: UUID
+    meeting_id: UUID
+    contact_id: Optional[UUID] = None
+    commitment_id: Optional[UUID] = None
+    description: str
+    owner_id: Optional[UUID] = None
+    deadline: Optional[datetime] = None
+    priority: int
+    status: str
+    source_reference: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class ActionItemUpdate(BaseModel):
+    description: Optional[str] = None
+    owner_id: Optional[UUID] = None
+    deadline: Optional[datetime] = None
+    priority: Optional[int] = Field(None, ge=1, le=5)
+    status: Optional[str] = None
+
+
+class CommitmentResponse(BaseModel):
+    id: UUID
+    user_id: UUID
+    contact_id: Optional[UUID] = None
+    meeting_id: Optional[UUID] = None
+    description: str
+    status: str
+    deadline: Optional[datetime] = None
+    owner_id: Optional[UUID] = None
+    priority: int
+    category: Optional[str] = None
+    source_reference: Optional[str] = None
+    confidence: float
+    created_at: datetime
+    updated_at: datetime
+    completed_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+class CommitmentEventResponse(BaseModel):
+    id: UUID
+    commitment_id: str
+    event_type: str
+    previous_value: Optional[Dict[str, Any]] = None
+    new_value: Optional[Dict[str, Any]] = None
+    source_meeting_id: Optional[UUID] = None
+    source_reference: Optional[str] = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class CommitmentHistoryResponse(BaseModel):
+    commitment_id: UUID
+    description: str
+    events: List[CommitmentEventResponse]
+
+
+class FollowUpDraftResponse(BaseModel):
+    id: UUID
+    user_id: UUID
+    contact_id: Optional[UUID] = None
+    meeting_id: Optional[UUID] = None
+    subject: Optional[str] = None
+    body: Optional[str] = None
+    status: str
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class FollowUpDraftUpdate(BaseModel):
+    subject: Optional[str] = None
+    body: Optional[str] = None
+    status: Optional[str] = None
+
+
+class PreferenceResponse(BaseModel):
+    id: UUID
+    user_id: UUID
+    preference_key: str
+    preference_value: Dict[str, Any]
+    source: str
+    confidence: float
+    user_verified: bool
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class PreferenceCreate(BaseModel):
+    preference_key: str
+    preference_value: Dict[str, Any]
+    source: str = "manual"
+    confidence: float = Field(1.0, ge=0.0, le=1.0)
+    user_verified: bool = False
+
+
+class PreferenceUpdate(BaseModel):
+    preference_value: Optional[Dict[str, Any]] = None
+    source: Optional[str] = None
+    confidence: Optional[float] = Field(None, ge=0.0, le=1.0)
+    user_verified: Optional[bool] = None
+
+
+class AgendaItemResponse(BaseModel):
+    id: UUID
+    agenda_id: UUID
+    description: str
+    reason: Optional[str] = None
+    source_reference: Optional[str] = None
+    status: str
+    order_index: int
+
+    class Config:
+        from_attributes = True
+
+
+class AgendaResponse(BaseModel):
+    id: UUID
+    user_id: UUID
+    meeting_id: UUID
+    agenda_content: List[Dict[str, Any]]
+    status: str
+    created_at: datetime
+    updated_at: datetime
+    items: List[AgendaItemResponse] = []
+
+    class Config:
+        from_attributes = True
+
+
+class AgendaGenerateRequest(BaseModel):
+    meeting_id: UUID
+    purpose: Optional[str] = None
+
+
+class AgendaItemUpdate(BaseModel):
+    description: Optional[str] = None
+    reason: Optional[str] = None
+    status: Optional[str] = None
+    order_index: Optional[int] = None
+
+
+class ProcessingJobResponse(BaseModel):
+    id: UUID
+    user_id: UUID
+    meeting_id: UUID
+    job_type: str
+    status: str
+    error_message: Optional[str] = None
+    retry_count: int
+    created_at: datetime
+    completed_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+class MeetingProcessRequest(BaseModel):
+    meeting_id: UUID
+    job_type: str = "full_pipeline"
+
+
+class MeetingProcessResponse(BaseModel):
+    job_id: UUID
+    meeting_id: UUID
+    stages: Dict[str, Any]
+    overall_status: str
+
+
+class MeetingGapAlert(BaseModel):
+    topic: str
+    reason: str
+    source_meeting_id: UUID
+    source_meeting_title: str
+    source_meeting_date: datetime
+    evidence: str
+    suggested_action: str
+
+
+class MeetingGapResponse(BaseModel):
+    contact_id: UUID
+    contact_name: str
+    alerts: List[MeetingGapAlert]
+
+
+class WeeklyReportResponse(BaseModel):
+    id: UUID
+    user_id: UUID
+    period_start: datetime
+    period_end: datetime
+    report_content: Dict[str, Any]
+    status: str
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class ContactInsightResponse(BaseModel):
+    id: UUID
+    user_id: UUID
+    contact_id: UUID
+    insight_type: str
+    insight_content: Dict[str, Any]
+    source_reference: Optional[str] = None
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class VoiceTranscribeRequest(BaseModel):
+    audio_file_path: str
+    language: Optional[str] = "en"
+
+
+class VoiceTranscribeResponse(BaseModel):
+    transcript: str
+    language: str
+    duration_seconds: Optional[float] = None
+
+
+class VoiceRespondRequest(BaseModel):
+    message: str
+    contact_id: Optional[UUID] = None
+    conversation_id: Optional[UUID] = None
+
+
+class VoiceRespondResponse(BaseModel):
+    response: str
+    sources: List[SourceReference] = []
+    conversation_id: UUID

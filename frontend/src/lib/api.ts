@@ -38,6 +38,7 @@ export const api = {
     const qs = query ? `?query=${encodeURIComponent(query)}` : ''
     return request(`/api/contacts/${id}/memory${qs}`)
   },
+  getContactGaps: (id: string) => request(`/api/contacts/${id}/gaps`),
 
   // Meetings
   getMeetings: (params?: { search?: string; status?: string; limit?: number; offset?: number }) => {
@@ -65,6 +66,42 @@ export const api = {
   generateSummary: (meetingId: string) =>
     request(`/api/meetings/${meetingId}/summarize`, { method: 'POST' }),
   getSummary: (meetingId: string) => request(`/api/meetings/${meetingId}/summary`),
+  processMeeting: (meetingId: string, jobType: string = "full_pipeline") =>
+    request(`/api/meetings/${meetingId}/process`, { method: 'POST', body: JSON.stringify({ meeting_id: meetingId, job_type: jobType }) }),
+  getProcessingStatus: (meetingId: string) =>
+    request(`/api/meetings/${meetingId}/processing-status`),
+
+  // Decisions
+  getDecisions: (meetingId: string) =>
+    request(`/api/meetings/${meetingId}/decisions`),
+  reviewDecision: (decisionId: string, data: any) =>
+    request(`/api/decisions/${decisionId}/review`, { method: 'POST', body: JSON.stringify(data) }),
+
+  // Action Items
+  getActionItems: (meetingId: string) =>
+    request(`/api/action-items/meeting/${meetingId}`),
+  createActionItem: (data: any) =>
+    request('/api/action-items', { method: 'POST', body: JSON.stringify(data) }),
+  updateActionItem: (id: string, data: any) =>
+    request(`/api/action-items/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+
+  // Commitments
+  getCommitments: (params?: { status?: string; contact_id?: string; limit?: number; offset?: number }) => {
+    const qs = new URLSearchParams(params as Record<string, string>).toString()
+    return request(`/api/commitments?${qs}`)
+  },
+  getCommitment: (id: string) => request(`/api/commitments/${id}`),
+  getCommitmentHistory: (id: string) => request(`/api/commitments/${id}/history`),
+  getCommitmentChanges: () => request('/api/commitments/changes'),
+  updateCommitment: (id: string, data: any) =>
+    request(`/api/commitments/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+
+  // Follow-ups
+  getFollowups: (meetingId: string) => request(`/api/followups`),
+  generateFollowup: (meetingId: string) =>
+    request('/api/followups/generate', { method: 'POST', body: JSON.stringify({ meeting_id: meetingId }) }),
+  approveFollowup: (draftId: string) =>
+    request(`/api/followups/${draftId}/approve`, { method: 'POST' }),
 
   // Dashboard
   getDashboardStats: () => request('/api/dashboard/stats'),
@@ -75,6 +112,50 @@ export const api = {
   getMeetingMemory: (meetingId: string) =>
     request(`/api/memory/meeting/${meetingId}`),
 
+  // Gap Detector
+  getContactGaps: (contactId: string, upcomingMeetingId?: string) => {
+    const qs = upcomingMeetingId ? `?upcoming_meeting_id=${upcomingMeetingId}` : ''
+    return request(`/api/contacts/${contactId}/gaps${qs}`)
+  },
+
+  // Personalization
+  listPreferences: () => request('/api/preferences'),
+  getPreferenceSuggestions: () => request('/api/preferences/suggestions'),
+  createPreference: (data: any) =>
+    request('/api/preferences', { method: 'POST', body: JSON.stringify(data) }),
+  updatePreference: (id: string, data: any) =>
+    request(`/api/preferences/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deletePreference: (id: string) =>
+    request(`/api/preferences/${id}`, { method: 'DELETE' }),
+
+  // Agenda
+  generateAgenda: (meetingId: string, purpose?: string) =>
+    request(`/api/meetings/${meetingId}/generate-agenda`, { method: 'POST', body: JSON.stringify({ meeting_id: meetingId, purpose }) }),
+  getAgenda: (meetingId: string) => request(`/api/meetings/${meetingId}/agenda`),
+  createAgendaItem: (agendaId: string, data: any) =>
+    request(`/api/agenda-items/${agendaId}`, { method: 'POST', body: JSON.stringify(data) }),
+  updateAgendaItem: (itemId: string, data: any) =>
+    request(`/api/agenda-items/${itemId}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteAgendaItem: (itemId: string) =>
+    request(`/api/agenda-items/${itemId}`, { method: 'DELETE' }),
+  getAgendaById: (agendaId: string) => request(`/api/agendas/${agendaId}`),
+
+  // Relationship Intelligence
+  getContactInsights: (contactId: string) => request(`/api/contacts/${contactId}/insights`),
+  getUnresolvedTopics: (contactId: string) => request(`/api/contacts/${contactId}/unresolved-topics`),
+
+  // Change Detection
+  getAllChanges: () => request('/api/commitments/changes'),
+  getCommitmentTimeline: (commitmentId: string) => request(`/api/commitments/${commitmentId}/timeline`),
+
+  // Weekly Reports
+  listWeeklyReports: (limit: number = 20) => request(`/api/reports/weekly?limit=${limit}`),
+  generateWeeklyReport: (periodStart: string, periodEnd: string) =>
+    request('/api/reports/weekly/generate', { method: 'POST', body: JSON.stringify({ period_start: periodStart, period_end: periodEnd }) }),
+  autoGenerateWeeklyReport: () =>
+    request('/api/reports/weekly/auto-generate', { method: 'POST' }),
+  getWeeklyReport: (reportId: string) => request(`/api/reports/weekly/${reportId}`),
+
   // Assistant
   chat: (data: any) =>
     request('/api/assistant/chat', { method: 'POST', body: JSON.stringify(data) }),
@@ -82,6 +163,15 @@ export const api = {
   getConversation: (id: string) => request(`/api/assistant/conversations/${id}`),
   deleteConversation: (id: string) =>
     request(`/api/assistant/conversations/${id}`, { method: 'DELETE' }),
+
+  // Dashboard
+  getDashboardStats: () => request('/api/dashboard/stats'),
+
+  // Memory
+  searchMemory: (data: any) =>
+    request('/api/memory/search', { method: 'POST', body: JSON.stringify(data) }),
+  getMeetingMemory: (meetingId: string) =>
+    request(`/api/memory/meeting/${meetingId}`),
 
   // Health
   health: () => request('/health'),
