@@ -13,6 +13,7 @@ export default function NewMeetingPage() {
     description: "",
     meeting_date: "",
     meeting_type: "",
+    meeting_link: "",
     participant_ids: [] as string[],
   })
   const [contacts, setContacts] = useState<{ id: string; full_name: string }[]>([])
@@ -39,6 +40,7 @@ export default function NewMeetingPage() {
         description: formData.description || undefined,
         meeting_date: formData.meeting_date,
         meeting_type: formData.meeting_type || undefined,
+        meeting_link: formData.meeting_link || undefined,
         participant_ids: formData.participant_ids,
       })
       if (!res.ok) {
@@ -125,6 +127,18 @@ export default function NewMeetingPage() {
                 <option value="review">Review</option>
               </select>
             </div>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-navy-300 mb-1.5">Meeting link</label>
+            <input
+              type="url"
+              value={formData.meeting_link}
+              onChange={(e) => setFormData({ ...formData, meeting_link: e.target.value })}
+              placeholder="https://zoom.us/j/123456789 or https://meet.google.com/abc-defg-hij"
+              className="w-full rounded-lg border border-navy-700 bg-navy-950 text-navy-50 placeholder-navy-400 focus:border-accent-500 focus:outline-none focus:ring-1 focus:ring-accent-500"
+            />
+            <p className="text-xs text-navy-500 mt-1">Paste your meeting URL for automatic notifications and recording</p>
           </div>
 
           <div>

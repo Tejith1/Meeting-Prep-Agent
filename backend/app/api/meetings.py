@@ -68,6 +68,7 @@ async def create_meeting(
         description=meeting_data.description,
         meeting_date=meeting_data.meeting_date,
         meeting_type=meeting_data.meeting_type,
+        meeting_link=meeting_data.meeting_link,
         status=MeetingStatus.DRAFT,
     )
     db.add(meeting)

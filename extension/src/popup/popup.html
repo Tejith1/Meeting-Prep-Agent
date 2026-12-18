@@ -15,16 +15,25 @@
   </style>
 </head>
 <body>
-  <div class="status-row">
-    <span class="status-label">Auth:</span>
-    <span class="status-value" id="authStatus">Checking...</span>
+  <div id="authSection">
+    <div class="status-row">
+      <span class="status-label">Auth:</span>
+      <span class="status-value" id="authStatus">Checking...</span>
+    </div>
+    <form id="loginForm">
+      <input type="text" id="tokenInput" placeholder="Enter API Token" class="btn" style="border: 1px solid #ccc;" required />
+      <button type="submit" class="btn btn-primary" id="loginBtn">Login</button>
+    </form>
   </div>
-  <div class="status-row">
-    <span class="status-label">Capture:</span>
-    <span class="status-value" id="captureStatus">Not recording</span>
+  <div id="captureSection" style="display: none;">
+    <div class="status-row">
+      <span class="status-label">Capture:</span>
+      <span class="status-value" id="captureStatus">Not recording</span>
+    </div>
+    <button class="btn btn-primary" id="connectBtn" disabled>Start Recording</button>
+    <button class="btn btn-secondary" id="disconnectBtn" disabled>Stop Recording</button>
+    <button class="btn btn-secondary" id="logoutBtn">Logout</button>
   </div>
-  <button class="btn btn-primary" id="connectBtn" disabled>Start Recording</button>
-  <button class="btn btn-secondary" id="disconnectBtn" disabled>Stop Recording</button>
   <script src="popup.js"></script>
 </body>
 </html>

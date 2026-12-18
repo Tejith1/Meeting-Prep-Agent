@@ -56,6 +56,7 @@ class MeetingBase(BaseModel):
     description: Optional[str] = None
     meeting_date: datetime
     meeting_type: Optional[str] = Field(None, max_length=100)
+    meeting_link: Optional[str] = Field(None, max_length=1000)
 
 
 class MeetingCreate(MeetingBase):
@@ -76,6 +77,7 @@ class MeetingResponse(MeetingBase):
     status: MeetingStatus
     transcript_id: Optional[UUID] = None
     summary_id: Optional[UUID] = None
+    notification_sent: bool = False
     created_at: datetime
     updated_at: datetime
 

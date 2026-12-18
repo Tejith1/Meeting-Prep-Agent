@@ -79,6 +79,8 @@ class Meeting(Base):
     description = Column(Text)
     meeting_date = Column(DateTime, nullable=False, index=True)
     meeting_type = Column(String(100))
+    meeting_link = Column(String(1000))
+    notification_sent = Column(Boolean, default=False)
     status = Column(SAEnum(MeetingStatus), default=MeetingStatus.DRAFT, nullable=False)
     transcript_id = Column(UUID(as_uuid=True), ForeignKey("transcripts.id", ondelete="SET NULL"))
     summary_id = Column(UUID(as_uuid=True), ForeignKey("meeting_summaries.id", ondelete="SET NULL"))

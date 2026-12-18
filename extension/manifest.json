@@ -14,7 +14,14 @@
     "https://*.zoom.us/*",
     "https://*.teams.microsoft.com/*",
     "http://localhost:8000/*",
-    "http://localhost:8001/*"
+    "http://localhost:8001/*",
+    "http://localhost:3000/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["http://localhost:3000/*"],
+      "js": ["src/content/sync-auth.js"]
+    }
   ],
   "action": {
     "default_popup": "src/popup/popup.html",
