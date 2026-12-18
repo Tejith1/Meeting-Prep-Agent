@@ -1,10 +1,12 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { Plus, Search, UserPlus, Users, Trash2, Edit2 } from "lucide-react"
+import { useRouter } from "next/navigation"
+import { Search, UserPlus, Users, Trash2, Edit2 } from "lucide-react"
 import Link from "next/link"
 import { api, Contact } from "@/lib/api"
 import { Button } from "@/components/ui/button"
+import { useAuth } from "@/context/auth-context"
 
 export default function ContactsPage() {
   const [contacts, setContacts] = useState<Contact[]>([])
@@ -12,10 +14,18 @@ export default function ContactsPage() {
   const [search, setSearch] = useState("")
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [contactToDelete, setContactToDelete] = useState<string | null>(null)
+  const { isLoggedIn, loading: authLoading } = useAuth()
+  const router = useRouter()
 
   useEffect(() => {
-    loadContacts()
-  }, [search])
+    if (!authLoading && !isLoggedIn) {
+      router.push("/login")
+      return
+    }
+    if (isLoggedIn) {
+      loadContacts()
+    }
+  }, [isLoggedIn, authLoading, search, router])
 
   async function loadContacts() {
     setLoading(true)
@@ -41,7 +51,7 @@ export default function ContactsPage() {
     }
   }
 
-  if (loading) {
+  if (loading || authLoading) {
     return (
       <div className="flex items-center justify-center min-h-[400px]">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-accent-400"></div>

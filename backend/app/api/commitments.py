@@ -29,6 +29,7 @@ router = APIRouter(prefix="/api/commitments", tags=["commitments"])
 async def list_commitments(
     status: Optional[str] = Query(None),
     contact_id: Optional[UUID] = None,
+    meeting_id: Optional[UUID] = None,
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
     db: AsyncSession = Depends(get_db),
@@ -41,6 +42,8 @@ async def list_commitments(
         stmt = stmt.where(Commitment.status == status)
     if contact_id:
         stmt = stmt.where(Commitment.contact_id == contact_id)
+    if meeting_id:
+        stmt = stmt.where(Commitment.meeting_id == meeting_id)
 
     stmt = stmt.order_by(Commitment.created_at.desc()).offset(offset).limit(limit)
     result = await db.execute(stmt)

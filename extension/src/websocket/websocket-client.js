@@ -15,7 +15,7 @@ export class WebSocketClient {
   }
 
   connect() {
-    const wsUrl = `ws://localhost:8001/ws/live-capture/${this.sessionId}`;
+    const wsUrl = `ws://localhost:8000/ws/live-capture/${this.sessionId}`;
     this.ws = new WebSocket(wsUrl);
 
     this.ws.onopen = () => {

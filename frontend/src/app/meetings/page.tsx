@@ -76,7 +76,7 @@ export default function MeetingsPage() {
             <thead>
               <tr className="border-b border-navy-800 text-navy-400 text-xs uppercase tracking-wider">
                 <th className="pb-3 font-medium">Title</th>
-                <th className="pb-3 font-medium">Date</th>
+                <th className="pb-3 font-medium">Date & Time</th>
                 <th className="pb-3 font-medium">Status</th>
                 <th className="pb-3 font-medium text-right">Actions</th>
               </tr>
@@ -90,7 +90,13 @@ export default function MeetingsPage() {
                     </Link>
                     <p className="text-navy-500 text-xs mt-1">{m.description || "No description"}</p>
                   </td>
-                  <td className="py-3 text-navy-400 text-sm">{new Date(m.meeting_date).toLocaleDateString()}</td>
+                  <td className="py-3 text-navy-400 text-sm">
+                    {new Date(m.meeting_date).toLocaleString([], {
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    })}
+                    {(m as any).timezone ? ` (${(m as any).timezone})` : ""}
+                  </td>
                   <td className="py-3">
                     <span className={`inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-medium ${
                       m.status === "completed"

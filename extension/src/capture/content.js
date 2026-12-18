@@ -45,7 +45,7 @@ async function startCapture(sessionId) {
     });
 
     // Connect to backend WebSocket
-    ws = new WebSocket(`ws://localhost:8001/ws/live-capture/${sessionId}`);
+    ws = new WebSocket(`ws://localhost:8000/ws/live-capture/${sessionId}`);
 
     ws.onopen = () => {
       console.log('Capture WebSocket connected for session:', sessionId);

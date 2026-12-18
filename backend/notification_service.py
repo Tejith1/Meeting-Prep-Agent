@@ -6,6 +6,7 @@ Sends notifications about upcoming deadlines, missed commitments, etc.
 
 from datetime import datetime, timedelta, date
 from typing import List, Protocol, Optional
+import os
 import smtplib
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
@@ -53,6 +54,52 @@ class InMemoryNotificationTransport:
             'message': message,
             'timestamp': datetime.utcnow().isoformat()
         })
+        logger.info(f"[PUSH] user={user_id}, title={title}")
+        return True
+
+
+class GmailSMTPTransport:
+    """Gmail SMTP transport for sending actual emails."""
+
+    def __init__(self):
+        self.sent_notifications: List[dict] = []
+        self.email_host = os.getenv('EMAIL_HOST', 'smtp.gmail.com')
+        self.email_port = int(os.getenv('EMAIL_PORT', 587))
+        self.email_user = os.getenv('EMAIL_USER')
+        self.email_app_password = os.getenv('EMAIL_APP_PASSWORD')
+
+    def send_email(self, to: str, subject: str, body: str) -> bool:
+        if not self.email_user or not self.email_app_password:
+            logger.warning("Email credentials not configured - email not sent")
+            return False
+
+        try:
+            msg = MIMEMultipart()
+            msg['From'] = self.email_user
+            msg['To'] = to
+            msg['Subject'] = subject
+
+            msg.attach(MIMEText(body, 'plain'))
+
+            with smtplib.SMTP(self.email_host, self.email_port) as server:
+                server.starttls()
+                server.login(self.email_user, self.email_app_password)
+                server.send_message(msg)
+
+            self.sent_notifications.append({
+                'type': 'email',
+                'to': to,
+                'subject': subject,
+                'body': body,
+                'timestamp': datetime.utcnow().isoformat()
+            })
+            logger.info(f"[EMAIL SENT] to={to}, subject={subject}")
+            return True
+        except Exception as e:
+            logger.error(f"Failed to send email to {to}: {e}")
+            return False
+
+    def send_push(self, user_id: str, title: str, message: str) -> bool:
         logger.info(f"[PUSH] user={user_id}, title={title}")
         return True
 
@@ -175,7 +222,7 @@ _notification_service: Optional[NotificationService] = None
 
 
 def get_notification_service(
-    storage: CommitStorage = None
+    storage: CommitmentStorage = None
 ) -> NotificationService:
     global _notification_service
     if _notification_service is None:

@@ -7,7 +7,8 @@
     "tabs",
     "audioCapture",
     "storage",
-    "activeTab"
+    "activeTab",
+    "scripting"
   ],
   "host_permissions": [
     "https://*.google.com/*",
@@ -20,7 +21,8 @@
   "content_scripts": [
     {
       "matches": ["http://localhost:3000/*"],
-      "js": ["src/content/sync-auth.js"]
+      "js": ["src/content/sync-auth.js"],
+      "run_at": "document_idle"
     }
   ],
   "action": {

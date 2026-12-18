@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { useRouter } from "next/navigation"
+import { useRouter, useParams } from "next/navigation"
 import {
   CheckCircle, XCircle, Edit2, AlertCircle, FileText,
   Brain, Mail, ListTodo, ChevronRight, AlertTriangle,
@@ -10,10 +10,13 @@ import {
 import Link from "next/link"
 import { api } from "@/lib/api"
 import { Button } from "@/components/ui/button"
+import { useAuth } from "@/context/auth-context"
 
 export default function MeetingReviewPage() {
   const router = useRouter()
-  const id = (router as any).query?.id || ""
+  const params = useParams()
+  const id = params?.id as string
+  const { isLoggedIn, loading: authLoading } = useAuth()
 
   const [meeting, setMeeting] = useState<any>(null)
   const [summary, setSummary] = useState<any>(null)
@@ -25,8 +28,14 @@ export default function MeetingReviewPage() {
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    loadData()
-  }, [id])
+    if (!authLoading && !isLoggedIn) {
+      router.push("/login")
+      return
+    }
+    if (isLoggedIn && id) {
+      loadData()
+    }
+  }, [isLoggedIn, authLoading, id, router])
 
   const loadData = async () => {
     setLoading(true)
@@ -35,7 +44,7 @@ export default function MeetingReviewPage() {
         api.getMeeting(id),
         api.getSummary(id),
         api.getDecisions(id),
-        api.getCommitments(id),
+        api.getCommitments({ meeting_id: id }),
         api.getActionItems(id),
         api.getFollowups(id),
       ])
@@ -91,7 +100,7 @@ export default function MeetingReviewPage() {
     URL.revokeObjectURL(url)
   }
 
-  if (loading) {
+  if (loading || authLoading) {
     return (
       <div className="flex items-center justify-center min-h-[400px]">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-accent-400"></div>

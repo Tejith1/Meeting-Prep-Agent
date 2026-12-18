@@ -56,11 +56,18 @@ class MeetingBase(BaseModel):
     description: Optional[str] = None
     meeting_date: datetime
     meeting_type: Optional[str] = Field(None, max_length=100)
-    meeting_link: Optional[str] = Field(None, max_length=1000)
+    meeting_url: Optional[str] = None  # NEW: Meeting link/URL
+    platform: Optional[str] = None  # NEW: MeetMind Room, Google Meet, Zoom, Teams
+    timezone: Optional[str] = Field(None, max_length=100)  # NEW: Meeting timezone
+    duration_minutes: Optional[int] = Field(None, ge=1, le=1440)  # NEW: Meeting duration in minutes
 
 
 class MeetingCreate(MeetingBase):
     participant_ids: List[UUID] = []
+    meeting_url: Optional[str] = None
+    platform: Optional[str] = None
+    timezone: Optional[str] = None
+    duration_minutes: Optional[int] = None
 
 
 class MeetingUpdate(BaseModel):
@@ -68,7 +75,11 @@ class MeetingUpdate(BaseModel):
     description: Optional[str] = None
     meeting_date: Optional[datetime] = None
     meeting_type: Optional[str] = Field(None, max_length=100)
+    meeting_url: Optional[str] = None
+    platform: Optional[str] = None
     participant_ids: Optional[List[UUID]] = None
+    timezone: Optional[str] = None
+    duration_minutes: Optional[int] = None
 
 
 class MeetingResponse(MeetingBase):
@@ -77,7 +88,10 @@ class MeetingResponse(MeetingBase):
     status: MeetingStatus
     transcript_id: Optional[UUID] = None
     summary_id: Optional[UUID] = None
-    notification_sent: bool = False
+    meeting_url: Optional[str] = None
+    platform: Optional[str] = None
+    timezone: Optional[str] = None
+    duration_minutes: Optional[int] = None
     created_at: datetime
     updated_at: datetime
 

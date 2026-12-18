@@ -52,6 +52,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const clearAuth = useCallback(() => {
     if (typeof window !== "undefined") {
       localStorage.removeItem("token")
+      window.postMessage({ type: "MEETMIND_AUTH_LOGOUT" }, "*")
     }
     setToken(null)
     setUser(null)
@@ -67,6 +68,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     setToken(storedToken)
+    window.postMessage({ type: "MEETMIND_AUTH_SYNC", token: storedToken }, "*")
     try {
       const res = await api.me()
       if (res.ok) {
@@ -110,6 +112,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       const data = await res.json()
       localStorage.setItem("token", data.access_token)
+      window.postMessage({ type: "MEETMIND_AUTH_SYNC", token: data.access_token }, "*")
       setToken(data.access_token)
 
       const meRes = await api.me().catch(() => null)
@@ -135,6 +138,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const data = await res.json()
         if (data.access_token) {
           localStorage.setItem("token", data.access_token)
+          window.postMessage({ type: "MEETMIND_AUTH_SYNC", token: data.access_token }, "*")
           setToken(data.access_token)
           const meRes = await api.me().catch(() => null)
           if (meRes && meRes.ok) {

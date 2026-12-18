@@ -1,11 +1,12 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { Mail, Building2, Briefcase, Phone, ArrowLeft, UserPlus } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { api } from "@/lib/api"
+import { useAuth } from "@/context/auth-context"
 
 export default function NewContactPage() {
   const [formData, setFormData] = useState({
@@ -18,6 +19,21 @@ export default function NewContactPage() {
   })
   const [loading, setLoading] = useState(false)
   const router = useRouter()
+  const { isLoggedIn, loading: authLoading } = useAuth()
+
+  useEffect(() => {
+    if (!authLoading && !isLoggedIn) {
+      router.push("/login")
+    }
+  }, [isLoggedIn, authLoading, router])
+
+  if (authLoading) {
+    return (
+      <div className="flex items-center justify-center min-h-[400px]">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-accent-400"></div>
+      </div>
+    )
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()

@@ -79,9 +79,12 @@ class Meeting(Base):
     description = Column(Text)
     meeting_date = Column(DateTime, nullable=False, index=True)
     meeting_type = Column(String(100))
-    meeting_link = Column(String(1000))
-    notification_sent = Column(Boolean, default=False)
     status = Column(SAEnum(MeetingStatus), default=MeetingStatus.DRAFT, nullable=False)
+    meeting_url = Column(String(500), nullable=True)  # NEW: Meeting link/URL
+    platform = Column(String(100), nullable=True)  # NEW: MeetMind Room, Google Meet, Zoom, Teams
+    provider_meeting_id = Column(String(500), nullable=True)  # NEW: External provider meeting ID
+    timezone = Column(String(100), nullable=True)  # NEW: Meeting timezone
+    duration_minutes = Column(Integer, nullable=True)  # NEW: Meeting duration in minutes
     transcript_id = Column(UUID(as_uuid=True), ForeignKey("transcripts.id", ondelete="SET NULL"))
     summary_id = Column(UUID(as_uuid=True), ForeignKey("meeting_summaries.id", ondelete="SET NULL"))
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)

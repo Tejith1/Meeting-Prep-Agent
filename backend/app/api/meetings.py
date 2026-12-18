@@ -9,7 +9,7 @@ from sqlalchemy.orm import selectinload
 from app.db.base import get_db
 from app.core.auth import get_current_user
 from app.models.models import Meeting, Contact, User, MeetingParticipant, Transcript, MeetingSummary, TranscriptStatus, MeetingStatus
-from app.schemas.schemas import MeetingCreate, MeetingUpdate, MeetingResponse, MeetingDetailResponse, TranscriptResponse, TranscriptTextResponse, MeetingSummaryResponse
+from app.schemas.schemas import MeetingCreate, MeetingUpdate, MeetingResponse, MeetingDetailResponse, ContactResponse, TranscriptResponse, TranscriptTextResponse, MeetingSummaryResponse
 from app.services.transcript_processor import transcript_processor
 from app.services.gemini_service import gemini_service
 from app.services.memory_service import MemoryService
@@ -68,7 +68,9 @@ async def create_meeting(
         description=meeting_data.description,
         meeting_date=meeting_data.meeting_date,
         meeting_type=meeting_data.meeting_type,
-        meeting_link=meeting_data.meeting_link,
+        meeting_url=meeting_data.meeting_url,
+        platform=meeting_data.platform,
+        timezone=meeting_data.timezone,
         status=MeetingStatus.DRAFT,
     )
     db.add(meeting)
@@ -102,7 +104,27 @@ async def get_meeting(
     meeting = result.scalar_one_or_none()
     if not meeting:
         raise HTTPException(status_code=404, detail="Meeting not found")
-    return meeting
+    return MeetingDetailResponse(
+        id=meeting.id,
+        user_id=meeting.user_id,
+        title=meeting.title,
+        description=meeting.description,
+        meeting_date=meeting.meeting_date,
+        meeting_type=meeting.meeting_type,
+        meeting_url=meeting.meeting_url,
+        platform=meeting.platform,
+        timezone=meeting.timezone,
+        status=meeting.status,
+        transcript_id=meeting.transcript_id,
+        summary_id=meeting.summary_id,
+        created_at=meeting.created_at,
+        updated_at=meeting.updated_at,
+        participants=[
+            ContactResponse.model_validate(p.contact)
+            for p in (meeting.participants or [])
+            if getattr(p, "contact", None) is not None
+        ],
+    )
 
 
 @router.put("/{meeting_id}", response_model=MeetingResponse)

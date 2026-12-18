@@ -1,15 +1,18 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { useRouter } from "next/navigation"
-import { FileText, Brain, Upload, ArrowLeft, Clock, CheckCircle } from "lucide-react"
+import { useRouter, useParams } from "next/navigation"
+import { FileText, Brain, Upload, ArrowLeft, Clock, CheckCircle, ExternalLink, Copy, Link as LinkIcon } from "lucide-react"
 import Link from "next/link"
 import { api } from "@/lib/api"
 import { Button } from "@/components/ui/button"
+import { useAuth } from "@/context/auth-context"
 
 export default function MeetingDetailPage() {
   const router = useRouter()
-  const id = (router as any).query?.id || ""
+  const params = useParams()
+  const id = params?.id as string
+  const { isLoggedIn, loading: authLoading } = useAuth()
 
   const [meeting, setMeeting] = useState<any>(null)
   const [summary, setSummary] = useState<any>(null)
@@ -18,8 +21,14 @@ export default function MeetingDetailPage() {
   const [uploading, setUploading] = useState(false)
 
   useEffect(() => {
-    loadMeetingData()
-  }, [id])
+    if (!authLoading && !isLoggedIn) {
+      router.push("/login")
+      return
+    }
+    if (isLoggedIn && id) {
+      loadMeetingData()
+    }
+  }, [isLoggedIn, authLoading, id, router])
 
   async function loadMeetingData() {
     setLoading(true)
@@ -28,6 +37,14 @@ export default function MeetingDetailPage() {
         api.getMeeting(id),
         api.getSummary(id).catch(() => null),
       ])
+      if (!mRes.ok) {
+        if (mRes.status === 404) {
+          setMeeting(null)
+          return
+        }
+        const err = await mRes.json().catch(() => ({}))
+        throw new Error(err.detail || "Failed to load meeting data")
+      }
       setMeeting(await mRes.json())
       if (sRes && sRes.ok) {
         setSummary(await sRes.json())
@@ -88,7 +105,7 @@ export default function MeetingDetailPage() {
     }
   }
 
-  if (loading) {
+  if (loading || authLoading) {
     return (
       <div className="flex items-center justify-center min-h-[400px]">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-accent-400"></div>
@@ -118,20 +135,64 @@ export default function MeetingDetailPage() {
         </div>
 
         <div className="grid md:grid-cols-3 gap-4 mb-6">
-          <MetaBadge label="Date" value={new Date(meeting.meeting_date).toLocaleDateString()} />
+          <MetaBadge
+            label="Date"
+            value={new Date(meeting.meeting_date).toLocaleDateString(undefined, {
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+            })}
+          />
+          <MetaBadge
+            label="Time"
+            value={
+              new Date(meeting.meeting_date).toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+              }) + (meeting.duration_minutes ? ` (${meeting.duration_minutes} min)` : "")
+            }
+          />
+          <MetaBadge
+            label="Timezone"
+            value={meeting.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "Local"}
+          />
           <MetaBadge label="Type" value={meeting.meeting_type || "Not specified"} />
           <MetaBadge label="Status" value={meeting.status} />
+          {meeting.platform && <MetaBadge label="Platform" value={meeting.platform} />}
         </div>
 
-        <div className="flex items-center justify-between">
-          <div className="flex gap-3">
-            <Button asChild variant="outline">
-              <Link href="/meetings">
-                Back to meetings
-              </Link>
-            </Button>
+        {/* Meeting Link Section */}
+        {meeting.meeting_url && (
+          <div className="mb-4 p-3 rounded-lg bg-navy-900 border border-navy-800">
+            <div className="flex items-center gap-2">
+              <LinkIcon className="w-4 h-4 text-navy-400" />
+              <span className="text-sm text-navy-400">Meeting Link</span>
+            </div>
+            <div className="mt-2 flex items-center gap-2">
+              <code className="text-sm text-accent-300 break-all">{meeting.meeting_url}</code>
+              <button
+                onClick={() => navigator.clipboard.writeText(meeting.meeting_url)}
+                className="p-1 text-navy-400 hover:text-navy-200 transition-colors"
+                title="Copy link"
+              >
+                <Copy className="w-4 h-4" />
+              </button>
+            </div>
           </div>
-        </div>
+        )}
+
+        {meeting.meeting_url && (
+          <Button asChild className="bg-accent-600 hover:bg-accent-700 text-white">
+            <a
+              href={meeting.meeting_url}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <ExternalLink className="mr-2 w-4 h-4" />
+              Join Meeting
+            </a>
+          </Button>
+        )}
       </div>
 
       {/* Transcript upload */}

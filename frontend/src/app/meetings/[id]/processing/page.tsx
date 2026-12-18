@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { useRouter } from "next/navigation"
+import { useRouter, useParams } from "next/navigation"
 import {
   RefreshCw, CheckCircle, AlertCircle, Clock, FileText,
   Brain, Mail, ListTodo, ChevronRight, AlertTriangle
@@ -9,6 +9,7 @@ import {
 import Link from "next/link"
 import { api } from "@/lib/api"
 import { Button } from "@/components/ui/button"
+import { useAuth } from "@/context/auth-context"
 
 const STAGE_CONFIG = {
   transcript: { label: "Transcript", icon: FileText, color: "text-blue-400" },
@@ -24,11 +25,31 @@ const STAGE_CONFIG = {
 
 export default function MeetingProcessingPage() {
   const router = useRouter()
-  const id = (router as any).query?.id || ""
+  const params = useParams()
+  const id = params?.id as string
+  const { isLoggedIn, loading: authLoading } = useAuth()
 
   const [result, setResult] = useState<any>(null)
   const [loading, setLoading] = useState(false)
   const [status, setStatus] = useState<"idle" | "processing" | "completed" | "failed">("idle")
+
+  useEffect(() => {
+    if (!authLoading && !isLoggedIn) {
+      router.push("/login")
+      return
+    }
+    if (isLoggedIn && id) {
+      // Check for existing processing status
+      api.getProcessingStatus(id).then(res => {
+        if (res.ok) res.json().then(data => {
+          if (data.status === "awaiting_review" || data.status === "completed") {
+            setResult({ overall_status: data.status, stages: {} })
+            setStatus("completed")
+          }
+        })
+      })
+    }
+  }, [isLoggedIn, authLoading, id, router])
 
   const startProcessing = async () => {
     setLoading(true)

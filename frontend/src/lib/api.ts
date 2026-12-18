@@ -69,6 +69,8 @@ export const api = {
   },
   getTranscriptText: (meetingId: string) =>
     request(`/api/meetings/${meetingId}/transcript/text`),
+  getTranscript: (transcriptId: string) =>
+    request(`/api/transcripts/${transcriptId}`),
   generateSummary: (meetingId: string) =>
     request(`/api/meetings/${meetingId}/summarize`, { method: 'POST' }),
   getSummary: (meetingId: string) => request(`/api/meetings/${meetingId}/summary`),
@@ -92,7 +94,7 @@ export const api = {
     request(`/api/action-items/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
 
   // Commitments
-  getCommitments: (params?: { status?: string; contact_id?: string; limit?: number; offset?: number }) => {
+  getCommitments: (params?: { status?: string; contact_id?: string; meeting_id?: string; limit?: number; offset?: number }) => {
     const qs = new URLSearchParams(params as Record<string, string>).toString()
     return request(`/api/commitments?${qs}`)
   },

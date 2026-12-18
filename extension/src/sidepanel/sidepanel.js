@@ -23,7 +23,7 @@ toggleBtn.addEventListener('click', async () => {
 
 async function startCapture(meetingUrl, platform) {
   try {
-    const resp = await fetch('http://localhost:8001/api/v1/live-capture/start', {
+    const resp = await fetch('http://localhost:8000/api/v1/live-capture/start', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ meeting_url: meetingUrl, platform }),
@@ -44,7 +44,7 @@ async function stopCapture() {
   disconnectWebSocket();
   if (sessionId) {
     try {
-      await fetch(`http://localhost:8001/api/v1/live-capture/${sessionId}/stop`, {
+      await fetch(`http://localhost:8000/api/v1/live-capture/${sessionId}/stop`, {
         method: 'POST',
       });
     } catch (e) {
@@ -58,7 +58,7 @@ async function stopCapture() {
 }
 
 function connectWebSocket(sessionId) {
-  ws = new WebSocket(`ws://localhost:8001/ws/live-capture/${sessionId}`);
+  ws = new WebSocket(`ws://localhost:8000/ws/live-capture/${sessionId}`);
   ws.onopen = () => {
     console.log('WebSocket connected');
   };
