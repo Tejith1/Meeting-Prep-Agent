@@ -4,7 +4,7 @@ from uuid import UUID
 from jose import jwt, JWTError
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
-from supabase import create_client, Client
+from supabase import create_client, Client, ClientOptions
 from app.core.config import settings
 from app.db.base import get_db
 from app.models.models import User
@@ -13,7 +13,11 @@ from sqlalchemy import select
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 
-supabase: Client = create_client(settings.SUPABASE_URL, settings.SUPABASE_SERVICE_ROLE_KEY)
+supabase: Client = create_client(
+    settings.SUPABASE_URL,
+    settings.SUPABASE_SERVICE_ROLE_KEY,
+    options=ClientOptions(auto_refresh_token=False, persist_session=False),
+)
 
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:

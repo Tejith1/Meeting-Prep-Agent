@@ -1,11 +1,15 @@
 from typing import AsyncGenerator
-from supabase import Client, create_client
+from supabase import Client, ClientOptions, create_client
 
 from app.core.config import settings
 from app.db.supabase_session import SupabaseAsyncSession
 from app.models.models import Base
 
-supabase_client: Client = create_client(settings.SUPABASE_URL, settings.SUPABASE_SERVICE_ROLE_KEY)
+supabase_client: Client = create_client(
+    settings.SUPABASE_URL,
+    settings.SUPABASE_SERVICE_ROLE_KEY,
+    options=ClientOptions(auto_refresh_token=False, persist_session=False),
+)
 
 
 def AsyncSessionLocal() -> SupabaseAsyncSession:

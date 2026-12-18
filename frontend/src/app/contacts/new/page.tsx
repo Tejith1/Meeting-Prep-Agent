@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { Mail, Building2, Briefcase, Phone, ArrowLeft, UserPlus } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { api } from "@/lib/api"
 
 export default function NewContactPage() {
   const [formData, setFormData] = useState({
@@ -22,16 +23,22 @@ export default function NewContactPage() {
     e.preventDefault()
     setLoading(true)
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"}/api/contacts`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${localStorage.getItem("token")}`,
-        },
-        body: JSON.stringify(formData),
-      })
+      const payload = {
+        full_name: formData.full_name.trim(),
+        email: formData.email.trim() || undefined,
+        company: formData.company.trim() || undefined,
+        job_title: formData.job_title.trim() || undefined,
+        phone: formData.phone.trim() || undefined,
+        notes: formData.notes.trim() || undefined,
+      }
+      const res = await api.createContact(payload)
       if (!res.ok) {
-        const err = await res.json()
+        const err = await res.json().catch(() => ({}))
+        if (res.status === 401) {
+          alert("Your session has expired. Please log in again.")
+          router.push("/login")
+          return
+        }
         alert(err.detail || "Failed to create contact")
         return
       }
