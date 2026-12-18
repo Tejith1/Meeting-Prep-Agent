@@ -12,7 +12,12 @@ async function request(
   if (token) {
     headers['Authorization'] = `Bearer ${token}`
   }
-  return fetch(`${API_URL}${path}`, { ...options, headers })
+  const res = await fetch(`${API_URL}${path}`, { ...options, headers })
+  if (res.status === 401 && typeof window !== 'undefined' && !path.startsWith('/api/auth/login') && !path.startsWith('/api/auth/register')) {
+    localStorage.removeItem('token')
+    window.dispatchEvent(new Event('auth:unauthorized'))
+  }
+  return res
 }
 
 export const api = {

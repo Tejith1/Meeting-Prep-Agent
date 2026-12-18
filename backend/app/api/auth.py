@@ -1,3 +1,4 @@
+import asyncio
 from typing import Optional
 from uuid import UUID
 
@@ -5,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, EmailStr
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from supabase import Client, create_client
+from supabase import Client, ClientOptions, create_client
 
 from app.core.auth import create_access_token, get_current_user
 from app.core.config import settings
@@ -13,12 +14,9 @@ from app.db.base import get_db
 from app.models.models import User
 from app.schemas.schemas import Token
 
+
 class VerifyTokenRequest(BaseModel):
     token: str
-
-router = APIRouter(prefix="/api/auth", tags=["auth"])
-
-supabase: Client = create_client(settings.SUPABASE_URL, settings.SUPABASE_SERVICE_ROLE_KEY)
 
 
 class RegisterRequest(BaseModel):
@@ -30,6 +28,25 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str
+
+
+router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+
+def _create_admin_client() -> Client:
+    return create_client(
+        settings.SUPABASE_URL,
+        settings.SUPABASE_SERVICE_ROLE_KEY,
+        options=ClientOptions(auto_refresh_token=False, persist_session=False),
+    )
+
+
+def _create_auth_client() -> Client:
+    return create_client(
+        settings.SUPABASE_URL,
+        settings.SUPABASE_ANON_KEY,
+        options=ClientOptions(auto_refresh_token=False, persist_session=False),
+    )
 
 
 async def _ensure_local_user(
@@ -54,12 +71,16 @@ async def _ensure_local_user(
 @router.post("/register", response_model=Token)
 async def register(payload: RegisterRequest, db: AsyncSession = Depends(get_db)):
     try:
-        response = supabase.auth.admin.create_user({
-            "email": payload.email,
-            "password": payload.password,
-            "email_confirm": True,
-            "user_metadata": {"full_name": payload.full_name} if payload.full_name else {},
-        })
+        admin_client = _create_admin_client()
+        response = await asyncio.to_thread(
+            admin_client.auth.admin.create_user,
+            {
+                "email": payload.email,
+                "password": payload.password,
+                "email_confirm": True,
+                "user_metadata": {"full_name": payload.full_name} if payload.full_name else {},
+            },
+        )
         user = response.user
         await _ensure_local_user(db, UUID(user.id), user.email, payload.full_name)
 
@@ -76,10 +97,14 @@ async def register(payload: RegisterRequest, db: AsyncSession = Depends(get_db))
 @router.post("/login", response_model=Token)
 async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)):
     try:
-        response = supabase.auth.sign_in_with_password({
-            "email": payload.email,
-            "password": payload.password,
-        })
+        auth_client = _create_auth_client()
+        response = await asyncio.to_thread(
+            auth_client.auth.sign_in_with_password,
+            {
+                "email": payload.email,
+                "password": payload.password,
+            },
+        )
         user = response.user
         meta_name = (user.user_metadata or {}).get("full_name") if hasattr(user, "user_metadata") else None
         await _ensure_local_user(db, UUID(user.id), user.email, meta_name)
@@ -103,7 +128,8 @@ async def logout():
 async def verify_token(payload: VerifyTokenRequest):
     """Verify a Supabase access token and return user info"""
     try:
-        user = supabase.auth.get_user(payload.token)
+        auth_client = _create_auth_client()
+        user = await asyncio.to_thread(auth_client.auth.get_user, payload.token)
         if user is None or not user.user:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
         return {"id": str(user.user.id), "email": user.user.email, "access_token": payload.token}

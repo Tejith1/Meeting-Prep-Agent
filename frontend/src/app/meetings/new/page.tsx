@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { ArrowLeft, Calendar, Clock, Users } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { api } from "@/lib/api"
 
 export default function NewMeetingPage() {
   const [formData, setFormData] = useState({
@@ -20,9 +21,7 @@ export default function NewMeetingPage() {
   const router = useRouter()
 
   useEffect(() => {
-    fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"}/api/contacts?limit=100`, {
-      headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
-    })
+    api.getContacts({ limit: 100 })
       .then((res) => res.json())
       .then((data: any) => {
         setContacts(Array.isArray(data) ? data.map((c: any) => ({ id: c.id, full_name: c.full_name })) : [])
@@ -35,22 +34,15 @@ export default function NewMeetingPage() {
     e.preventDefault()
     setLoading(true)
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"}/api/meetings`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${localStorage.getItem("token")}`,
-        },
-        body: JSON.stringify({
-          title: formData.title,
-          description: formData.description,
-          meeting_date: formData.meeting_date,
-          meeting_type: formData.meeting_type,
-          participant_ids: formData.participant_ids,
-        }),
+      const res = await api.createMeeting({
+        title: formData.title,
+        description: formData.description || undefined,
+        meeting_date: formData.meeting_date,
+        meeting_type: formData.meeting_type || undefined,
+        participant_ids: formData.participant_ids,
       })
       if (!res.ok) {
-        const err = await res.json()
+        const err = await res.json().catch(() => ({}))
         alert(err.detail || "Failed to create meeting")
         return
       }
