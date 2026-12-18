@@ -5,9 +5,12 @@ from __future__ import annotations
 import asyncio
 import enum
 import json
+import threading
 import uuid
 from datetime import date, datetime
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple, Type
+
+import httpx
 
 from sqlalchemy import DateTime, Enum as SAEnum, JSON, Uuid, inspect
 from sqlalchemy.orm import RelationshipProperty
@@ -186,6 +189,8 @@ class SupabaseResult:
 class SupabaseAsyncSession:
     """AsyncSession-compatible adapter that persists and queries via Supabase PostgREST."""
 
+    _client_lock = threading.Lock()
+
     def __init__(self, client: Client):
         self._client = client
         self._new: List[Any] = []
@@ -193,7 +198,17 @@ class SupabaseAsyncSession:
         self._tracked: Dict[int, Tuple[Any, Dict[str, Any]]] = {}
 
     async def _run(self, fn):
-        return await asyncio.to_thread(fn)
+        def _locked():
+            with self._client_lock:
+                return fn()
+
+        for attempt in range(2):
+            try:
+                return await asyncio.to_thread(_locked)
+            except (httpx.RemoteProtocolError, httpx.ReadError, httpx.ConnectError):
+                if attempt == 1:
+                    raise
+                await asyncio.sleep(0.1)
 
     def _track(self, obj: Any) -> None:
         if obj is not None:

@@ -29,6 +29,20 @@ type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined)
 
+function isTokenExpired(jwtToken: string): boolean {
+  try {
+    const payloadPart = jwtToken.split(".")[1]
+    if (!payloadPart) return false
+    const decoded = JSON.parse(atob(payloadPart.replace(/-/g, "+").replace(/_/g, "/")))
+    if (typeof decoded.exp === "number") {
+      return decoded.exp * 1000 <= Date.now()
+    }
+    return false
+  } catch {
+    return false
+  }
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null)
   const [token, setToken] = useState<string | null>(null)
@@ -46,9 +60,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshUser = useCallback(async () => {
     if (typeof window === "undefined") return
     const storedToken = localStorage.getItem("token")
-    if (!storedToken) {
-      setToken(null)
-      setUser(null)
+    if (!storedToken || isTokenExpired(storedToken)) {
+      clearAuth()
       setLoading(false)
       return
     }
@@ -76,9 +89,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         refreshUser()
       }
     }
+    const handleUnauthorized = () => {
+      clearAuth()
+      router.push("/login")
+    }
     window.addEventListener("storage", handleStorage)
-    return () => window.removeEventListener("storage", handleStorage)
-  }, [refreshUser])
+    window.addEventListener("auth:unauthorized", handleUnauthorized)
+    return () => {
+      window.removeEventListener("storage", handleStorage)
+      window.removeEventListener("auth:unauthorized", handleUnauthorized)
+    }
+  }, [refreshUser, clearAuth, router])
 
   const login = useCallback(async (email: string, password: string): Promise<AuthResult> => {
     try {
