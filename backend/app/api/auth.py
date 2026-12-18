@@ -13,6 +13,9 @@ from app.db.base import get_db
 from app.models.models import User
 from app.schemas.schemas import Token
 
+class VerifyTokenRequest(BaseModel):
+    token: str
+
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 supabase: Client = create_client(settings.SUPABASE_URL, settings.SUPABASE_SERVICE_ROLE_KEY)
@@ -94,6 +97,20 @@ async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)):
 @router.post("/logout")
 async def logout():
     return {"message": "Logged out successfully"}
+
+
+@router.post("/verify-token")
+async def verify_token(payload: VerifyTokenRequest):
+    """Verify a Supabase access token and return user info"""
+    try:
+        user = supabase.auth.get_user(payload.token)
+        if user is None or not user.user:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+        return {"id": str(user.user.id), "email": user.user.email, "access_token": payload.token}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=f"Token verification failed: {str(e)}")
 
 
 @router.get("/me")

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>MeetMind Live Copilot</title>
+  <style>
+    body { width: 300px; padding: 12px; font-family: system-ui; }
+    .status-row { display: flex; justify-content: space-between; margin: 8px 0; }
+    .status-label { color: #666; font-size: 12px; }
+    .status-value { font-weight: 500; }
+    .btn { width: 100%; padding: 8px; margin: 4px 0; border: none; border-radius: 4px; cursor: pointer; font-size: 13px; }
+    .btn-primary { background: #3b82f6; color: white; }
+    .btn-secondary { background: #64748b; color: white; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <div class="status-row">
+    <span class="status-label">Auth:</span>
+    <span class="status-value" id="authStatus">Checking...</span>
+  </div>
+  <div class="status-row">
+    <span class="status-label">Capture:</span>
+    <span class="status-value" id="captureStatus">Not recording</span>
+  </div>
+  <button class="btn btn-primary" id="connectBtn" disabled>Start Recording</button>
+  <button class="btn btn-secondary" id="disconnectBtn" disabled>Stop Recording</button>
+  <script src="popup.js"></script>
+</body>
+</html>

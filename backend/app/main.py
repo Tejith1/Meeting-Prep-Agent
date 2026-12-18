@@ -1,4 +1,4 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from app.core.config import settings
@@ -7,9 +7,15 @@ from app.api import (
     auth, contacts, meetings, memory, assistant, dashboard,
     processing, decisions, action_items, commitments, followups,
     gap_detector, personalization, agenda, relationship_intelligence,
-    change_detection, weekly_reports, preparation
+    change_detection, weekly_reports, preparation, capture
 )
+from app.services.stt_service import stt_service, get_transcript_buffer, clear_transcript_buffer
 import os
+import asyncio
+import json
+import logging
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title="MeetMind API",
@@ -52,6 +58,9 @@ app.include_router(weekly_reports.router)
 # Register routers - Phase 4 (Automatic Meeting Preparation) - NEW INTEGRATION
 app.include_router(preparation.router)
 
+# Register routers - Live Capture (Phase 7)
+app.include_router(capture.router)
+
 # Serve uploaded files
 os.makedirs("uploads", exist_ok=True)
 app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
@@ -77,6 +86,88 @@ async def root():
 @app.get("/health")
 async def health_check():
     return {"status": "healthy"}
+
+
+# Live capture WebSocket endpoint with STT (streaming with speaker diarization)
+@app.websocket("/ws/live-capture/{session_id}")
+async def live_capture_websocket(websocket: WebSocket, session_id: str):
+    await websocket.accept()
+    logger.info(f"Live capture WebSocket connected for session {session_id}")
+
+    # Get transcript buffer for this session
+    transcript_buffer = get_transcript_buffer(session_id)
+
+    # Create async generator from incoming audio chunks
+    audio_queue = asyncio.Queue()
+    ws_closed = False
+
+    async def audio_generator():
+        """Generate audio chunks from the queue"""
+        nonlocal ws_closed
+        while not ws_closed:
+            try:
+                chunk = await asyncio.wait_for(audio_queue.get(), timeout=0.5)
+                yield chunk
+            except asyncio.TimeoutError:
+                continue
+
+    # Start streaming transcription task
+    async def run_transcription():
+        try:
+            async for result in stt_service.transcribe_stream(audio_generator()):
+                if ws_closed:
+                    break
+                # Add to buffer
+                transcript_buffer.add_entry(result["speaker"], result["text"], result["is_final"])
+                # Send to client (only final results for now, or we could send interim too)
+                if result["is_final"]:
+                    await websocket.send_json(result)
+        except Exception as e:
+            logger.error(f"Transcription task error: {e}")
+            if not ws_closed:
+                await websocket.send_json({
+                    "type": "transcript",
+                    "speaker": "System",
+                    "text": f"[Transcription error: {str(e)}]",
+                    "is_final": True
+                })
+
+    transcription_task = asyncio.create_task(run_transcription())
+
+    try:
+        while True:
+            data = await websocket.receive()
+            if "bytes" in data:
+                # Audio chunk received - add to queue for STT
+                await audio_queue.put(data["bytes"])
+            elif "text" in data:
+                # Text message (could be control messages)
+                try:
+                    msg = json.loads(data["text"])
+                    if msg.get("type") == "ping":
+                        await websocket.send_json({"type": "pong"})
+                    elif msg.get("type") == "get_transcript":
+                        # Send full transcript history
+                        full_transcript = transcript_buffer.get_full_transcript()
+                        await websocket.send_json({
+                            "type": "transcript_history",
+                            "text": full_transcript
+                        })
+                except json.JSONDecodeError:
+                    pass
+    except WebSocketDisconnect:
+        logger.info(f"Live capture WebSocket disconnected for session {session_id}")
+    except Exception as e:
+        logger.error(f"Live capture WebSocket error: {e}")
+    finally:
+        ws_closed = True
+        transcription_task.cancel()
+        try:
+            await transcription_task
+        except asyncio.CancelledError:
+            pass
+        # Clear buffer on disconnect
+        clear_transcript_buffer(session_id)
 
 
 @app.get("/api/docs-test")
@@ -136,4 +227,9 @@ async def docs_test():
         "GET /api/preparation/briefings/next",
         "GET /api/preparation/check",
         "POST /api/preparation/trigger",
+        # Phase 7 - Live Capture (NEW)
+        "POST /api/v1/live-capture/start",
+        "POST /api/v1/live-capture/{session_id}/stop",
+        "GET /api/v1/live-capture/status",
+        "WS /ws/live-capture/{session_id}",
     ]}
