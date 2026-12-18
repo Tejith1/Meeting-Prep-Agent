@@ -7,6 +7,8 @@ import tempfile
 import os
 from typing import AsyncGenerator, Optional
 
+from app.core.config import settings
+
 logger = logging.getLogger(__name__)
 
 try:
@@ -20,17 +22,17 @@ except ImportError:
 class STTService:
     """Real-time speech-to-text transcription service using local Whisper"""
 
-    def __init__(self, model_size: str = "base.en", language: str = "en", device: str = "cpu", compute_type: str = "int8"):
+    def __init__(self, model_size: str = None, language: str = None, device: str = None, compute_type: str = None):
         """
         Initialize Whisper model.
         model_size: tiny.en, base.en, small.en, medium.en, large-v3
         device: "cpu" or "cuda" (if GPU available)
         compute_type: "int8" (fastest, less accurate), "int8_float16", "float16" (GPU), "float32"
         """
-        self.model_size = model_size
-        self.language = language
-        self.device = device
-        self.compute_type = compute_type
+        self.model_size = model_size or settings.WHISPER_MODEL_SIZE
+        self.language = language or "en"
+        self.device = device or settings.WHISPER_DEVICE
+        self.compute_type = compute_type or settings.WHISPER_COMPUTE_TYPE
         self.model = None
         self._init_model()
 

@@ -17,6 +17,11 @@ class Settings(BaseSettings):
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
 
+    # Whisper
+    WHISPER_MODEL_SIZE: str = "base.en"
+    WHISPER_DEVICE: str = "cpu"
+    WHISPER_COMPUTE_TYPE: str = "int8"
+
     # App
     ENVIRONMENT: str = "development"
     API_HOST: str = "0.0.0.0"
