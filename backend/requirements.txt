@@ -16,7 +16,7 @@ passlib[bcrypt]==1.7.4
 
 # AI
 google-generativeai==0.7.2
-google-cloud-speech==2.30.0
+faster-whisper==1.4.0
 
 # File processing
 pymupdf==2.2
