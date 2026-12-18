@@ -36,6 +36,13 @@ htmlcov/
 
 # Database
 *.sqlite3
+*.db
+
+# Temporary scripts
+kill*.ps1
+
+# Local session (supabase_session.py is the new one)
+backend/app/db/local_session.py
 
 # IDE
 .vscode/
