@@ -29,7 +29,18 @@ from app.services.transcript_processor import transcript_processor
 from app.services.gemini_service import gemini_service
 from app.services.memory_service import MemoryService
 from app.services.retrieval_service import RetrievalService
+from app.services.task_utils import encode_task_meta, normalize_category
 from app.core.config import settings
+import logging
+
+logger = logging.getLogger(__name__)
+
+# In-memory cache of latest stage breakdown per meeting_id for UI process visualization
+_STAGE_RESULTS_CACHE: Dict[str, Dict[str, Any]] = {}
+
+
+def get_cached_stages(meeting_id: str) -> Dict[str, Any]:
+    return _STAGE_RESULTS_CACHE.get(str(meeting_id), {})
 
 
 class ProcessingStatus:
@@ -136,9 +147,16 @@ class PostMeetingProcessor:
                 "identified": [p["contact_name"] for p in participants if p.get("contact_name")],
             }
 
-            # Stage 3: Meeting Analysis (Structured Extraction)
-            analysis = await self._analyze_meeting(meeting, transcript)
-            results["stages"]["analysis"] = analysis
+            # Stage 3: Meeting Analysis (Structured Extraction & Task Classification)
+            analysis = await self._analyze_meeting(meeting, transcript, participants)
+            results["stages"]["analysis"] = {
+                "overview": analysis.get("overview", ""),
+                "topics_count": len(analysis.get("topics", [])),
+                "decisions_found": len(analysis.get("decisions", [])),
+                "action_items_found": len(analysis.get("action_items", [])),
+                "commitments_found": len(analysis.get("commitments", [])),
+                **({"error": analysis["error"]} if analysis.get("error") else {}),
+            }
 
             # Stage 4: Decision Extraction
             decisions = await self._extract_decisions(meeting, job.user_id, analysis)
@@ -155,10 +173,20 @@ class PostMeetingProcessor:
                 "updated": sum(1 for c in commitments if c.get("is_updated")),
             }
 
-            # Stage 6: Action Item Assignment
-            action_items = await self._extract_action_items(meeting, job.user_id, analysis, commitments)
+            # Stage 6: Action Item Classification & Assignment
+            action_items = await self._extract_action_items(meeting, job.user_id, analysis, commitments, participants)
+            categories: Dict[str, int] = {}
+            assigned_count = 0
+            for ai in action_items:
+                if ai.owner_id:
+                    assigned_count += 1
+            for ai_data in analysis.get("action_items", []):
+                cat = normalize_category(ai_data.get("category"))
+                categories[cat] = categories.get(cat, 0) + 1
             results["stages"]["action_items"] = {
                 "count": len(action_items),
+                "assigned": assigned_count,
+                "categories": categories,
                 "ids": [str(ai.id) for ai in action_items],
             }
 
@@ -166,16 +194,24 @@ class PostMeetingProcessor:
             comparison = await self._compare_with_history(meeting, job.user_id, commitments)
             results["stages"]["comparison"] = comparison
 
-            # Stage 8: Memory Update (awaiting review)
-            memory_result = await self._update_memory(meeting, job.user_id, analysis, commitments)
+            # Stage 8: Memory Update (non-fatal)
+            try:
+                memory_result = await self._update_memory(meeting, job.user_id, analysis, commitments)
+            except Exception as mem_err:
+                logger.warning(f"Memory stage failed for meeting {meeting.id}: {mem_err}")
+                memory_result = {"chunks_created": 0, "embeddings_created": 0, "error": str(mem_err)}
             results["stages"]["memory"] = memory_result
 
-            # Stage 9: Follow-up Draft Generation
-            followup = await self._generate_followup_draft(meeting, job.user_id, analysis, commitments)
-            results["stages"]["followup"] = {
-                "created": followup is not None,
-                "draft_id": str(followup.id) if followup else None,
-            }
+            # Stage 9: Follow-up Draft Generation (non-fatal)
+            try:
+                followup = await self._generate_followup_draft(meeting, job.user_id, analysis, commitments)
+                results["stages"]["followup"] = {
+                    "created": followup is not None,
+                    "draft_id": str(followup.id) if followup else None,
+                }
+            except Exception as f_err:
+                logger.warning(f"Follow-up draft stage failed for meeting {meeting.id}: {f_err}")
+                results["stages"]["followup"] = {"created": False, "error": str(f_err)}
 
             # Mark complete
             job.status = ProcessingStatus.AWAITING_REVIEW
@@ -184,6 +220,7 @@ class PostMeetingProcessor:
             await self.db.commit()
 
             results["overall_status"] = ProcessingStatus.AWAITING_REVIEW
+            _STAGE_RESULTS_CACHE[str(meeting.id)] = results["stages"]
             return results
 
         except Exception as e:
@@ -243,9 +280,12 @@ class PostMeetingProcessor:
         return participants
 
     async def _analyze_meeting(
-        self, meeting: Meeting, transcript: Transcript
+        self,
+        meeting: Meeting,
+        transcript: Transcript,
+        participants: Optional[List[Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
-        """Use Gemini to extract structured meeting intelligence."""
+        """Use Gemini to extract structured meeting intelligence and classify tasks."""
         if not transcript.raw_text:
             return {
                 "overview": "",
@@ -258,11 +298,18 @@ class PostMeetingProcessor:
                 "next_steps": [],
             }
 
-        prompt = f"""You are an expert meeting intelligence analyst. Analyze the following transcript and extract structured information.
+        # Include known contacts so Gemini can match owners accurately
+        contact_names = []
+        if participants:
+            contact_names = [p["contact_name"] for p in participants if p.get("contact_name")]
+        known_contacts_str = ", ".join(contact_names) if contact_names else "None specified"
+
+        prompt = f"""You are an expert meeting intelligence analyst and task classifier. Analyze the following meeting/call transcript and extract structured information.
 
 MEETING TITLE: {meeting.title}
 MEETING DATE: {meeting.meeting_date.isoformat() if meeting.meeting_date else 'unknown'}
 DESCRIPTION: {meeting.description or 'none'}
+KNOWN PARTICIPANTS: {known_contacts_str}
 
 TRANSCRIPT:
 {transcript.raw_text}
@@ -271,16 +318,32 @@ Return ONLY valid JSON with this exact structure:
 {{
   "overview": "1-2 sentence high-level summary",
   "topics": [
-    {{"title": "Topic name", "description": "What was discussed", "confidence": 0.0-1.0}}
+    {{"title": "Topic name", "description": "What was discussed", "confidence": 0.9}}
   ],
   "decisions": [
-    {{"description": "Specific decision made", "confidence": 0.0-1.0, "source_excerpt": "relevant transcript text"}}
+    {{"description": "Specific decision made", "confidence": 0.9, "source_excerpt": "relevant transcript text"}}
   ],
   "action_items": [
-    {{"description": "Action item", "owner": "Person responsible (or null)", "deadline": "Due date or null", "priority": 1-5, "confidence": 0.0-1.0, "source_excerpt": "relevant transcript text"}}
+    {{
+      "description": "Clear, actionable task description",
+      "category": "engineering|follow_up|client_comms|research|review|design|scheduling|documentation|decision_needed|other",
+      "owner": "Exact person name responsible (or null if unassigned)",
+      "deadline": "YYYY-MM-DD or null (resolve relative dates against MEETING DATE)",
+      "priority": 3,
+      "confidence": 0.9,
+      "source_excerpt": "Short verbatim quote from transcript"
+    }}
   ],
   "commitments": [
-    {{"description": "What was committed", "owner": "Person making commitment (or null)", "deadline": "Due date or null", "type": "proactive|reactive|acknowledgment", "confidence": 0.0-1.0, "source_excerpt": "relevant transcript text"}}
+    {{
+      "description": "What was committed",
+      "category": "engineering|follow_up|client_comms|research|review|design|scheduling|documentation|decision_needed|other",
+      "owner": "Person making commitment (or null)",
+      "deadline": "YYYY-MM-DD or null",
+      "type": "proactive|reactive|acknowledgment",
+      "confidence": 0.9,
+      "source_excerpt": "relevant transcript text"
+    }}
   ],
   "unresolved_questions": ["Question text"],
   "risks": ["Risk description"],
@@ -289,24 +352,19 @@ Return ONLY valid JSON with this exact structure:
 
 RULES:
 - Never invent information not present in the transcript
+- Classify EVERY action_item into the single best category from the enum above
+- Priority: 1 = critical/urgent, 2 = high, 3 = medium, 4 = low, 5 = nice-to-have
+- Match owner names to KNOWN PARTICIPANTS whenever a person is mentioned
 - Distinguish decisions from suggestions - only record confirmed decisions
 - Distinguish intentions from confirmed commitments
-- Never assume an unidentified speaker is a particular contact
 - Keep ambiguous owners as null until verified
 - Return empty arrays when information is unavailable
 - Be specific and grounded in the transcript text"""
 
         try:
-            response = await gemini_service.model.generate_content_async(
-                prompt,
-                generation_config=gemini_service.GenerationConfig(
-                    response_mime_type="application/json",
-                    temperature=0.3,
-                )
-            )
-            import json
-            return json.loads(response.text)
+            return await gemini_service.generate_json(prompt, temperature=0.2)
         except Exception as e:
+            logger.error(f"Meeting analysis failed: {e}")
             return {
                 "overview": "",
                 "topics": [],
@@ -427,13 +485,25 @@ RULES:
                     status="active",
                     deadline=self._parse_deadline(c.get("deadline")),
                     owner_id=owner_id,
+                    category=normalize_category(c.get("category")),
                     confidence=float(c.get("confidence", 0.5)),
                     source_reference=c.get("source_excerpt"),
                 )
                 self.db.add(commitment)
                 await self.db.flush()
+                results.append({
+                    "commitment_id": str(commitment.id),
+                    "description": description,
+                    "owner": owner_name,
+                    "owner_id": str(owner_id) if owner_id else None,
+                    "deadline": c.get("deadline"),
+                    "is_new": is_new,
+                    "is_updated": is_updated,
+                })
+                continue
 
             results.append({
+                "commitment_id": str(existing_commitment.id),
                 "description": description,
                 "owner": owner_name,
                 "owner_id": str(owner_id) if owner_id else None,
@@ -451,17 +521,39 @@ RULES:
         user_id: uuid.UUID,
         analysis: Dict[str, Any],
         commitments: List[Dict[str, Any]],
+        participants: Optional[List[Dict[str, Any]]] = None,
     ) -> List:
-        """Extract action items from analysis."""
+        """Extract, classify, and assign action items from analysis."""
         from app.models.models import ActionItem
+
+        # Load all user contacts for fuzzy owner matching
+        all_contacts_res = await self.db.execute(
+            select(Contact).where(Contact.user_id == user_id)
+        )
+        all_contacts = all_contacts_res.scalars().all()
+
+        def _match_contact(name: Optional[str]) -> Optional[Contact]:
+            if not name:
+                return None
+            needle = name.strip().lower()
+            for c in all_contacts:
+                if c.full_name and needle == c.full_name.strip().lower():
+                    return c
+            for c in all_contacts:
+                if c.full_name and (needle in c.full_name.strip().lower() or c.full_name.strip().lower() in needle):
+                    return c
+            return None
+
+        default_contact_id = None
+        if participants and len(participants) == 1 and participants[0].get("contact_id"):
+            default_contact_id = participants[0]["contact_id"]
 
         action_items = []
         for ai in analysis.get("action_items", []):
-            description = ai.get("description", "")
+            description = (ai.get("description") or "").strip()
             if not description:
                 continue
 
-            # Check for duplicate
             existing = await self.db.execute(
                 select(ActionItem).where(
                     and_(
@@ -474,39 +566,39 @@ RULES:
                 continue
 
             owner_name = ai.get("owner")
-            owner_id = None
-            if owner_name:
-                contact_result = await self.db.execute(
-                    select(Contact).where(
-                        and_(
-                            Contact.full_name.ilike(f"%{owner_name}%"),
-                            Contact.user_id == user_id,
-                        )
-                    )
-                )
-                contact = contact_result.scalar_one_or_none()
-                if contact:
-                    owner_id = str(contact.id)
+            matched_contact = _match_contact(owner_name)
+            owner_id = matched_contact.id if matched_contact else None
+            contact_id = owner_id or (uuid.UUID(default_contact_id) if default_contact_id else None)
 
-            # Try to link to existing commitment
             commitment_id = None
             for c in commitments:
-                if c["description"] == description:
+                if c["description"].lower() == description.lower():
                     commitment_id = c.get("commitment_id")
                     break
+
+            try:
+                priority = max(1, min(5, int(ai.get("priority", 3))))
+            except (TypeError, ValueError):
+                priority = 3
+
+            meta = encode_task_meta(
+                category=ai.get("category"),
+                excerpt=ai.get("source_excerpt"),
+                owner_name=(matched_contact.full_name if matched_contact else owner_name),
+            )
 
             action_item = ActionItem(
                 id=uuid.uuid4(),
                 user_id=user_id,
                 meeting_id=meeting.id,
-                contact_id=owner_id,
+                contact_id=contact_id,
                 commitment_id=uuid.UUID(commitment_id) if commitment_id else None,
                 description=description,
                 owner_id=owner_id,
                 deadline=self._parse_deadline(ai.get("deadline")),
-                priority=int(ai.get("priority", 3)),
+                priority=priority,
                 status="pending",
-                source_reference=ai.get("source_excerpt"),
+                source_reference=meta,
             )
             self.db.add(action_item)
             action_items.append(action_item)
@@ -680,11 +772,7 @@ Subject: <subject>
 <body>"""
 
         try:
-            response = await gemini_service.model.generate_content_async(
-                prompt,
-                generation_config=gemini_service.GenerationConfig(temperature=0.4),
-            )
-            text = response.text
+            text = await gemini_service.generate_text(prompt, temperature=0.4)
             if "Subject:" in text:
                 parts = text.split("Subject:", 1)
                 subject_line = parts[1].split("\n", 1)[0].strip()

@@ -43,11 +43,16 @@ export default function DashboardPage() {
           <h1 className="text-2xl font-bold text-navy-50">Dashboard</h1>
           <p className="text-navy-400 mt-1">Your meeting intelligence overview</p>
         </div>
-        <Button asChild className="bg-accent-600 hover:bg-accent-700 text-navy-50">
-          <Link href="/contacts">
-            <Plus className="mr-2 w-4 h-4" /> Add Contact
-          </Link>
-        </Button>
+        <div className="flex gap-2">
+          <Button asChild variant="outline">
+            <Link href="/tasks">View Tasks</Link>
+          </Button>
+          <Button asChild className="bg-accent-600 hover:bg-accent-700 text-navy-50">
+            <Link href="/contacts">
+              <Plus className="mr-2 w-4 h-4" /> Add Contact
+            </Link>
+          </Button>
+        </div>
       </div>
 
       {/* Stats Cards */}

@@ -124,6 +124,12 @@ class TranscriptTextResponse(BaseModel):
     raw_text: Optional[str] = None
 
 
+class TranscriptTextSubmit(BaseModel):
+    raw_text: str = Field(..., min_length=1)
+    filename: str = "pasted_transcript.txt"
+    auto_process: bool = True
+
+
 class MeetingSummaryBase(BaseModel):
     overview: Optional[str] = None
     detailed_summary: Optional[str] = None
@@ -304,6 +310,19 @@ class DecisionReview(BaseModel):
     description: Optional[str] = None
 
 
+class ActionItemCreate(BaseModel):
+    meeting_id: UUID
+    description: str = Field(..., min_length=1)
+    contact_id: Optional[UUID] = None
+    owner_id: Optional[UUID] = None
+    commitment_id: Optional[UUID] = None
+    deadline: Optional[datetime] = None
+    priority: int = Field(3, ge=1, le=5)
+    status: str = "pending"
+    category: Optional[str] = "other"
+    source_reference: Optional[str] = None
+
+
 class ActionItemResponse(BaseModel):
     id: UUID
     user_id: UUID
@@ -316,6 +335,14 @@ class ActionItemResponse(BaseModel):
     priority: int
     status: str
     source_reference: Optional[str] = None
+    category: Optional[str] = None
+    owner_name: Optional[str] = None
+    meeting_title: Optional[str] = None
+    meeting_date: Optional[datetime] = None
+    source_excerpt: Optional[str] = None
+    progress_percent: int = 0
+    is_overdue: bool = False
+    is_carryover: bool = False
     created_at: datetime
     updated_at: datetime
 
@@ -326,9 +353,13 @@ class ActionItemResponse(BaseModel):
 class ActionItemUpdate(BaseModel):
     description: Optional[str] = None
     owner_id: Optional[UUID] = None
+    contact_id: Optional[UUID] = None
     deadline: Optional[datetime] = None
     priority: Optional[int] = Field(None, ge=1, le=5)
     status: Optional[str] = None
+    category: Optional[str] = None
+    source_excerpt: Optional[str] = None
+    progress_note: Optional[str] = None
 
 
 class CommitmentResponse(BaseModel):

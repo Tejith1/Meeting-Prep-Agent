@@ -5,7 +5,7 @@
   <title>MeetMind Live Copilot</title>
   <style>
     body {
-      width: 320px;
+      width: 340px;
       padding: 14px;
       font-family: system-ui, -apple-system, sans-serif;
       background: #0f172a;
@@ -33,11 +33,11 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin: 8px 0;
+      margin: 6px 0;
       font-size: 12px;
     }
     .status-label { color: #94a3b8; }
-    .status-value { font-weight: 500; color: #e2e8f0; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .status-value { font-weight: 500; color: #e2e8f0; max-width: 210px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .input {
       width: 100%;
       box-sizing: border-box;
@@ -47,7 +47,7 @@
       border-radius: 6px;
       background: #020617;
       color: #f8fafc;
-      font-size: 13px;
+      font-size: 12px;
     }
     .btn {
       width: 100%;
@@ -75,12 +75,36 @@
       margin-bottom: 8px;
       display: none;
     }
+    .success {
+      background: rgba(16, 185, 129, 0.15);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      color: #6ee7b7;
+      padding: 8px;
+      border-radius: 6px;
+      font-size: 12px;
+      margin: 8px 0;
+      display: none;
+    }
+    .success a { color: #93c5fd; text-decoration: underline; }
+    .transcript-box {
+      max-height: 110px;
+      overflow-y: auto;
+      background: #020617;
+      border: 1px solid #1e293b;
+      border-radius: 6px;
+      padding: 6px 8px;
+      margin: 6px 0;
+      font-size: 11px;
+      color: #cbd5e1;
+      display: none;
+    }
     .divider {
       text-align: center;
       font-size: 11px;
       color: #64748b;
       margin: 8px 0;
     }
+    label.field-label { display: block; font-size: 11px; color: #94a3b8; margin-top: 4px; }
     details { margin-top: 8px; font-size: 11px; color: #94a3b8; }
     summary { cursor: pointer; }
   </style>
@@ -92,6 +116,7 @@
   </div>
 
   <div id="errorBox" class="error"></div>
+  <div id="resultBox" class="success"></div>
 
   <div id="authSection">
     <form id="loginForm">
@@ -121,21 +146,28 @@
       <span class="status-label">Status:</span>
       <span class="status-value" id="captureStatus">Not recording</span>
     </div>
-    <div id="timerSection" style="display: none; margin: 8px 0;">
+    <div id="timerSection" style="display: none;" class="status-row">
       <span class="status-label">Duration:</span>
       <span class="status-value" id="recordingTimer">00:00:00</span>
     </div>
+
+    <label class="field-label" for="meetingSelect">Link to Meeting (optional)</label>
+    <select id="meetingSelect" class="input">
+      <option value="">Auto-create meeting when stopped</option>
+    </select>
 
     <input type="text" id="meetingUrlInput" placeholder="Meeting URL" class="input" />
     <select id="platformSelect" class="input">
       <option value="google">Google Meet</option>
       <option value="zoom">Zoom</option>
       <option value="teams">Microsoft Teams</option>
-      <option value="other">Other</option>
+      <option value="other">Other / Call</option>
     </select>
 
-    <button class="btn btn-primary" id="connectBtn">Start Recording</button>
-    <button class="btn btn-secondary" id="disconnectBtn" disabled>Stop Recording</button>
+    <div id="liveTranscriptBox" class="transcript-box"></div>
+
+    <button class="btn btn-primary" id="connectBtn">Start Recording Tab Audio</button>
+    <button class="btn btn-secondary" id="disconnectBtn" disabled>Stop &amp; Classify Tasks</button>
     <button class="btn btn-danger" id="logoutBtn">Logout</button>
   </div>
 

@@ -135,19 +135,25 @@ class MemoryService:
         return memory_chunks
 
     async def generate_embeddings_for_chunks(self, chunks: List[MemoryChunk]) -> List[MemoryEmbedding]:
+        import logging
+        logger = logging.getLogger(__name__)
         embeddings = []
         for chunk in chunks:
-            embedding_vector = await gemini_service.generate_embedding(chunk.chunk_text)
-            embedding = MemoryEmbedding(
-                id=uuid.uuid4(),
-                chunk_id=chunk.id,
-                embedding=embedding_vector,
-                model_name=gemini_service.embedding_model,
-            )
-            self.db.add(embedding)
-            embeddings.append(embedding)
+            try:
+                embedding_vector = await gemini_service.generate_embedding(chunk.chunk_text)
+                embedding = MemoryEmbedding(
+                    id=uuid.uuid4(),
+                    chunk_id=chunk.id,
+                    embedding=embedding_vector,
+                    model_name=gemini_service.embedding_model,
+                )
+                self.db.add(embedding)
+                embeddings.append(embedding)
+            except Exception as e:
+                logger.warning(f"Skipping embedding for chunk {chunk.id}: {e}")
 
-        await self.db.flush()
+        if embeddings:
+            await self.db.flush()
         return embeddings
 
     async def process_meeting_memory(

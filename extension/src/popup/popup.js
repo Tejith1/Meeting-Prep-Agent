@@ -1,6 +1,4 @@
 // MeetMind Live Copilot - Popup JS
-// Communicates with background worker
-
 document.addEventListener('DOMContentLoaded', () => {
   const loginForm = document.getElementById('loginForm');
   const emailInput = document.getElementById('emailInput');
@@ -11,6 +9,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const authStatusEl = document.getElementById('authStatus');
   const userEmailEl = document.getElementById('userEmail');
   const captureStatusEl = document.getElementById('captureStatus');
+  const meetingSelect = document.getElementById('meetingSelect');
   const meetingUrlInput = document.getElementById('meetingUrlInput');
   const platformSelect = document.getElementById('platformSelect');
   const connectBtn = document.getElementById('connectBtn');
@@ -19,8 +18,10 @@ document.addEventListener('DOMContentLoaded', () => {
   const authSection = document.getElementById('authSection');
   const captureSection = document.getElementById('captureSection');
   const errorBox = document.getElementById('errorBox');
+  const resultBox = document.getElementById('resultBox');
   const recordingTimerEl = document.getElementById('recordingTimer');
   const timerSection = document.getElementById('timerSection');
+  const liveTranscriptBox = document.getElementById('liveTranscriptBox');
 
   let activeTabId = null;
   let recordingStartTime = null;
@@ -34,6 +35,16 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     errorBox.textContent = msg;
     errorBox.style.display = 'block';
+  }
+
+  function showResult(result) {
+    if (!result || !result.meeting_id) {
+      resultBox.style.display = 'none';
+      return;
+    }
+    const taskCount = result.stages?.action_items?.count ?? 0;
+    resultBox.innerHTML = `Transcript saved &amp; processed (${taskCount} tasks classified). <a href="http://localhost:3000/meetings/${result.meeting_id}" target="_blank">Open meeting →</a>`;
+    resultBox.style.display = 'block';
   }
 
   function detectPlatform(url) {
@@ -54,9 +65,23 @@ document.addEventListener('DOMContentLoaded', () => {
           platformSelect.value = detectPlatform(tab.url);
         }
       }
-    } catch (e) {
-      console.warn('Could not read active tab:', e);
-    }
+    } catch {}
+  }
+
+  async function loadMeetingsDropdown() {
+    try {
+      const resp = await chrome.runtime.sendMessage({ type: 'GET_MEETINGS' });
+      const meetings = Array.isArray(resp?.meetings) ? resp.meetings : [];
+      const currentVal = meetingSelect.value;
+      meetingSelect.innerHTML = '<option value="">Auto-create meeting when stopped</option>';
+      for (const m of meetings) {
+        const opt = document.createElement('option');
+        opt.value = m.id;
+        opt.textContent = `${m.title} (${new Date(m.meeting_date).toLocaleDateString()})`;
+        meetingSelect.appendChild(opt);
+      }
+      if (currentVal) meetingSelect.value = currentVal;
+    } catch {}
   }
 
   async function loadAuthState() {
@@ -68,16 +93,33 @@ document.addEventListener('DOMContentLoaded', () => {
         userEmailEl.textContent = response.user?.email || 'Signed in';
         authSection.style.display = 'none';
         captureSection.style.display = 'block';
+        await loadMeetingsDropdown();
       } else {
         authStatusEl.textContent = 'Not signed in';
         authStatusEl.className = 'badge badge-off';
         authSection.style.display = 'block';
         captureSection.style.display = 'none';
       }
-    } catch (e) {
+    } catch {
       authStatusEl.textContent = 'Error';
       authStatusEl.className = 'badge badge-off';
     }
+  }
+
+  function renderTranscript(entries) {
+    if (!entries || !entries.length) {
+      liveTranscriptBox.style.display = 'none';
+      return;
+    }
+    liveTranscriptBox.style.display = 'block';
+    liveTranscriptBox.innerHTML = '';
+    for (const e of entries.slice(-8)) {
+      const line = document.createElement('div');
+      line.style.marginBottom = '3px';
+      line.textContent = `${e.speaker}: ${e.text}`;
+      liveTranscriptBox.appendChild(line);
+    }
+    liveTranscriptBox.scrollTop = liveTranscriptBox.scrollHeight;
   }
 
   async function loadCaptureState() {
@@ -85,23 +127,22 @@ document.addEventListener('DOMContentLoaded', () => {
       const response = await chrome.runtime.sendMessage({ type: 'CAPTURE_STATUS' });
       const captured = Boolean(response && response.captureActive);
       if (captured) {
-        captureStatusEl.textContent = 'Recording...';
-        timerSection.style.display = 'block';
-        // Use start time from background if available, otherwise set new time
-        if (response && response.recordingStartTime) {
-          recordingStartTime = response.recordingStartTime;
-        } else {
-          recordingStartTime = Date.now();
-        }
+        captureStatusEl.textContent = 'Recording tab audio...';
+        timerSection.style.display = 'flex';
+        recordingStartTime = response.recordingStartTime || Date.now();
         startRecordingTimer();
         connectBtn.disabled = true;
         disconnectBtn.disabled = false;
+        renderTranscript(response.recentTranscript || []);
       } else {
         captureStatusEl.textContent = 'Not recording';
         timerSection.style.display = 'none';
         stopRecordingTimer();
         connectBtn.disabled = false;
         disconnectBtn.disabled = true;
+        if (response?.lastProcessedResult?.meeting_id) {
+          showResult(response.lastProcessedResult);
+        }
       }
     } catch (e) {
       console.error('Failed to load capture state:', e);
@@ -120,21 +161,16 @@ document.addEventListener('DOMContentLoaded', () => {
       clearInterval(timerInterval);
       timerInterval = null;
     }
-    if (recordingTimerEl) {
-      recordingTimerEl.textContent = '00:00:00';
-    }
+    recordingTimerEl.textContent = '00:00:00';
   }
 
   function updateTimerDisplay() {
     if (!recordingStartTime) return;
     const elapsed = Math.floor((Date.now() - recordingStartTime) / 1000);
-    const hours = Math.floor(elapsed / 3600);
-    const minutes = Math.floor((elapsed % 3600) / 60);
-    const seconds = elapsed % 60;
-    const formatted = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-    if (recordingTimerEl) {
-      recordingTimerEl.textContent = formatted;
-    }
+    const h = String(Math.floor(elapsed / 3600)).padStart(2, '0');
+    const m = String(Math.floor((elapsed % 3600) / 60)).padStart(2, '0');
+    const s = String(elapsed % 60).padStart(2, '0');
+    recordingTimerEl.textContent = `${h}:${m}:${s}`;
   }
 
   async function refreshUI() {
@@ -142,114 +178,89 @@ document.addEventListener('DOMContentLoaded', () => {
     await loadCaptureState();
   }
 
-  // Email + Password Login
   loginForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     showError('');
-    const email = emailInput.value.trim();
-    const password = passwordInput.value;
-    if (!email || !password) return;
-
-    try {
-      const response = await chrome.runtime.sendMessage({
-        type: 'AUTH_LOGIN_CREDENTIALS',
-        email,
-        password,
-      });
-      if (response && response.success) {
-        passwordInput.value = '';
-        await refreshUI();
-      } else {
-        showError(response?.error || 'Login failed');
-      }
-    } catch (err) {
-      showError(err.message);
+    const response = await chrome.runtime.sendMessage({
+      type: 'AUTH_LOGIN_CREDENTIALS',
+      email: emailInput.value.trim(),
+      password: passwordInput.value,
+    });
+    if (response?.success) {
+      passwordInput.value = '';
+      await refreshUI();
+    } else {
+      showError(response?.error || 'Login failed');
     }
   });
 
-  // Sync from open MeetMind localhost:3000 tab
   syncBtn.addEventListener('click', async () => {
     showError('');
-    try {
-      const response = await chrome.runtime.sendMessage({ type: 'AUTH_SYNC_TABS' });
-      if (response && response.authenticated) {
-        await refreshUI();
-      } else {
-        showError('No signed-in MeetMind tab found on http://localhost:3000. Sign in on the web app or enter your email & password above.');
-      }
-    } catch (err) {
-      showError(err.message);
-    }
+    const response = await chrome.runtime.sendMessage({ type: 'AUTH_SYNC_TABS' });
+    if (response?.authenticated) await refreshUI();
+    else showError('No signed-in MeetMind tab found on http://localhost:3000.');
   });
 
-  // Manual token fallback
   tokenForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     showError('');
-    const token = tokenInput.value.trim();
-    if (!token) return;
-
-    try {
-      const response = await chrome.runtime.sendMessage({ type: 'AUTH_LOGIN', token });
-      if (response && response.success) {
-        tokenInput.value = '';
-        await refreshUI();
-      } else {
-        showError(response?.error || 'Invalid token');
-      }
-    } catch (err) {
-      showError(err.message);
+    const response = await chrome.runtime.sendMessage({ type: 'AUTH_LOGIN', token: tokenInput.value.trim() });
+    if (response?.success) {
+      tokenInput.value = '';
+      await refreshUI();
+    } else {
+      showError(response?.error || 'Invalid token');
     }
   });
 
-  // Logout
   logoutBtn.addEventListener('click', async () => {
     showError('');
+    resultBox.style.display = 'none';
     await chrome.runtime.sendMessage({ type: 'AUTH_LOGOUT' });
     await refreshUI();
   });
 
-  // Start capture session
   connectBtn.addEventListener('click', async () => {
     showError('');
+    resultBox.style.display = 'none';
     const meetingUrl = meetingUrlInput.value.trim();
     const platform = platformSelect.value;
-    if (!meetingUrl) {
-      showError('Please enter a meeting URL');
-      return;
-    }
-
-    try {
-      const response = await chrome.runtime.sendMessage({
-        type: 'CAPTURE_START',
-        meetingUrl,
-        platform,
-        tabId: activeTabId,
-      });
-      if (response && response.success) {
-        await refreshUI();
-      } else {
-        showError(response?.error || 'Failed to start recording');
-      }
-    } catch (err) {
-      showError(err.message);
+    const meetingId = meetingSelect.value || null;
+    connectBtn.disabled = true;
+    const response = await chrome.runtime.sendMessage({
+      type: 'CAPTURE_START',
+      meetingUrl,
+      platform,
+      tabId: activeTabId,
+      meetingId,
+    });
+    if (response?.success) {
+      await refreshUI();
+    } else {
+      connectBtn.disabled = false;
+      showError(response?.error || 'Failed to start recording');
     }
   });
 
-  // Stop capture
   disconnectBtn.addEventListener('click', async () => {
     showError('');
-    try {
-      await chrome.runtime.sendMessage({ type: 'CAPTURE_STOP' });
-      await refreshUI();
-    } catch (err) {
-      showError(err.message);
+    disconnectBtn.disabled = true;
+    captureStatusEl.textContent = 'Saving & classifying tasks...';
+    const response = await chrome.runtime.sendMessage({ type: 'CAPTURE_STOP' });
+    if (response?.success && response?.result?.meeting_id) {
+      showResult(response.result);
+    } else if (!response?.result?.transcript_length) {
+      showError('Recording stopped, but no speech was detected.');
     }
+    await refreshUI();
   });
 
   chrome.runtime.onMessage.addListener((message) => {
     if (message.type === 'CAPTURE_STARTED' || message.type === 'CAPTURE_STOPPED') {
       refreshUI();
+    }
+    if (message.type === 'TRANSCRIPT_UPDATE') {
+      loadCaptureState();
     }
   });
 

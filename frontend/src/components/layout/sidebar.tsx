@@ -8,6 +8,7 @@ import {
   Calendar,
   FileText,
   Brain,
+  CheckSquare,
   LogOut,
   LogIn,
   Menu,
@@ -18,6 +19,7 @@ const navigation = [
   { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
   { name: "Contacts", href: "/contacts", icon: Users },
   { name: "Meetings", href: "/meetings", icon: Calendar },
+  { name: "Tasks", href: "/tasks", icon: CheckSquare },
   { name: "Transcripts", href: "/transcripts", icon: FileText },
   { name: "Memory", href: "/memory", icon: Brain },
 ]

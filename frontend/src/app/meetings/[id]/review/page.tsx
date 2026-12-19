@@ -42,19 +42,21 @@ export default function MeetingReviewPage() {
     try {
       const [mRes, sRes, dRes, cRes, aiRes, fRes] = await Promise.all([
         api.getMeeting(id),
-        api.getSummary(id),
-        api.getDecisions(id),
-        api.getCommitments({ meeting_id: id }),
-        api.getActionItems(id),
-        api.getFollowups(id),
+        api.getSummary(id).catch(() => null),
+        api.getDecisions(id).catch(() => null),
+        api.getCommitments({ meeting_id: id }).catch(() => null),
+        api.getActionItems(id).catch(() => null),
+        api.getFollowups(id).catch(() => null),
       ])
       setMeeting(await mRes.json())
-      if (sRes.ok) setSummary(await sRes.json())
-      setDecisions(await dRes.json())
-      setCommitments(await cRes.json())
-      setActionItems(await aiRes.json())
-      const followups = await fRes.json()
-      if (followups.length > 0) setFollowup(followups[0])
+      if (sRes && sRes.ok) setSummary(await sRes.json())
+      if (dRes && dRes.ok) setDecisions(await dRes.json())
+      if (cRes && cRes.ok) setCommitments(await cRes.json())
+      if (aiRes && aiRes.ok) setActionItems(await aiRes.json())
+      if (fRes && fRes.ok) {
+        const followups = await fRes.json()
+        if (followups.length > 0) setFollowup(followups[0])
+      }
     } catch (e) {
       alert("Failed to load review data")
     } finally {
@@ -327,10 +329,15 @@ function ActionItemCard({ actionItem }: any) {
         <div className="flex-1">
           <p className="text-navy-200 mb-2">{actionItem.description}</p>
           <div className="flex flex-wrap items-center gap-3 text-xs text-navy-500">
+            {actionItem.category && (
+              <span className="px-2 py-0.5 rounded bg-indigo-900/30 text-indigo-300 text-xs font-medium capitalize">
+                {actionItem.category.replace("_", " ")}
+              </span>
+            )}
             <span className={`px-2 py-0.5 rounded text-xs font-medium ${
               actionItem.status === "completed"
                 ? "bg-green-900/30 text-green-400"
-                : actionItem.status === "overdue"
+                : actionItem.is_overdue || actionItem.status === "overdue"
                 ? "bg-red-900/30 text-red-400"
                 : actionItem.status === "in_progress"
                 ? "bg-blue-900/30 text-blue-400"
@@ -338,10 +345,14 @@ function ActionItemCard({ actionItem }: any) {
             }`}>
               {actionItem.status}
             </span>
+            {actionItem.owner_name && (
+              <span className="text-navy-300">Owner: {actionItem.owner_name}</span>
+            )}
             {actionItem.deadline && (
               <span>Due: {new Date(actionItem.deadline).toLocaleDateString()}</span>
             )}
-            <span>Priority: {actionItem.priority}/5</span>
+            <span>Priority: P{actionItem.priority}</span>
+            <span>Progress: {actionItem.progress_percent ?? 0}%</span>
           </div>
         </div>
       </div>

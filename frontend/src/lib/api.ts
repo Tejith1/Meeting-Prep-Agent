@@ -1,4 +1,4 @@
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8001'
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
 
 async function request(
   path: string,
@@ -57,16 +57,27 @@ export const api = {
   updateMeeting: (id: string, data: any) =>
     request(`/api/meetings/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteMeeting: (id: string) => request(`/api/meetings/${id}`, { method: 'DELETE' }),
-  uploadTranscript: (meetingId: string, file: File) => {
+  uploadTranscript: (meetingId: string, file: File, autoProcess: boolean = true) => {
     const form = new FormData()
     form.append('file', file)
     const token = localStorage.getItem('token')
-    return fetch(`${API_URL}/api/meetings/${meetingId}/upload`, {
+    return fetch(`${API_URL}/api/meetings/${meetingId}/upload?auto_process=${autoProcess}`, {
       method: 'POST',
       headers: token ? { Authorization: `Bearer ${token}` } : {},
       body: form,
     })
   },
+  submitTranscriptText: (meetingId: string, raw_text: string, filename = 'call_transcript.txt', auto_process = true) =>
+    request(`/api/meetings/${meetingId}/transcript`, {
+      method: 'POST',
+      body: JSON.stringify({ raw_text, filename, auto_process }),
+    }),
+  getTranscripts: (search?: string) => {
+    const qs = search ? `?search=${encodeURIComponent(search)}` : ''
+    return request(`/api/transcripts${qs}`)
+  },
+  deleteTranscript: (transcriptId: string) =>
+    request(`/api/transcripts/${transcriptId}`, { method: 'DELETE' }),
   getTranscriptText: (meetingId: string) =>
     request(`/api/meetings/${meetingId}/transcript/text`),
   getTranscript: (transcriptId: string) =>
@@ -85,13 +96,27 @@ export const api = {
   reviewDecision: (decisionId: string, data: any) =>
     request(`/api/decisions/${decisionId}/review`, { method: 'POST', body: JSON.stringify(data) }),
 
-  // Action Items
+  // Action Items / Classified Tasks
+  getAllActionItems: (params?: { status?: string; category?: string; owner_id?: string; meeting_id?: string; search?: string }) => {
+    const clean: Record<string, string> = {}
+    if (params) {
+      Object.entries(params).forEach(([k, v]) => {
+        if (v !== undefined && v !== null && v !== '') clean[k] = String(v)
+      })
+    }
+    const qs = new URLSearchParams(clean).toString()
+    return request(`/api/action-items${qs ? `?${qs}` : ''}`)
+  },
+  getCarryoverTasks: (meetingId: string) =>
+    request(`/api/action-items/carryover/${meetingId}`),
   getActionItems: (meetingId: string) =>
     request(`/api/action-items/meeting/${meetingId}`),
   createActionItem: (data: any) =>
     request('/api/action-items', { method: 'POST', body: JSON.stringify(data) }),
   updateActionItem: (id: string, data: any) =>
     request(`/api/action-items/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteActionItem: (id: string) =>
+    request(`/api/action-items/${id}`, { method: 'DELETE' }),
 
   // Commitments
   getCommitments: (params?: { status?: string; contact_id?: string; meeting_id?: string; limit?: number; offset?: number }) => {
@@ -105,7 +130,8 @@ export const api = {
     request(`/api/commitments/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
 
   // Follow-ups
-  getFollowups: (meetingId: string) => request(`/api/followups`),
+  getFollowups: (meetingId?: string) =>
+    request(`/api/followups${meetingId ? `?meeting_id=${encodeURIComponent(meetingId)}` : ''}`),
   generateFollowup: (meetingId: string) =>
     request('/api/followups/generate', { method: 'POST', body: JSON.stringify({ meeting_id: meetingId }) }),
   approveFollowup: (draftId: string) =>

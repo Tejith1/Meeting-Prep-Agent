@@ -55,9 +55,9 @@ class AgendaGenerator:
         # Detect gaps
         gap_alerts = []
         for p in participants:
-            if p.contact_id:
+            if p.get("contact_id"):
                 gaps = await self.gap_detector.detect_gaps(
-                    contact_id=p.contact_id,
+                    contact_id=uuid.UUID(p["contact_id"]),
                     user_id=user_id,
                     upcoming_meeting_id=meeting_id,
                 )
@@ -235,15 +235,7 @@ class AgendaGenerator:
         prompt = self._build_agenda_prompt(meeting, context, gap_alerts, prefs, purpose)
 
         try:
-            response = await gemini_service.model.generate_content_async(
-                prompt,
-                generation_config=gemini_service.GenerationConfig(
-                    response_mime_type="application/json",
-                    temperature=0.4,
-                )
-            )
-            import json
-            ai_items = json.loads(response.text)
+            ai_items = await gemini_service.generate_json(prompt, temperature=0.4)
         except Exception:
             ai_items = {"items": []}
 
