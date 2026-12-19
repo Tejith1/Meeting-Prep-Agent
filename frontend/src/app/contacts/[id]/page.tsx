@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { useRouter, useParams } from "next/navigation"
-import { Calendar, FileText, Brain, Edit2, ChevronRight } from "lucide-react"
+import { Calendar, FileText, Edit2, Send, MessageSquare, CheckCircle } from "lucide-react"
 import Link from "next/link"
 import { api } from "@/lib/api"
 import { Button } from "@/components/ui/button"
@@ -17,6 +17,11 @@ export default function ContactDetailPage() {
   const [contact, setContact] = useState<any>(null)
   const [timeline, setTimeline] = useState<any>(null)
   const [memory, setMemory] = useState<any>(null)
+  const [accountStatus, setAccountStatus] = useState<any>(null)
+  const [messages, setMessages] = useState<any[]>([])
+  const [msgText, setMsgText] = useState("")
+  const [sending, setSending] = useState(false)
+  const [msgFeedback, setMsgFeedback] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -32,18 +37,53 @@ export default function ContactDetailPage() {
   async function loadContactData() {
     setLoading(true)
     try {
-      const [cRes, tRes, mRes] = await Promise.all([
+      const [cRes, tRes, mRes, aRes, msgRes] = await Promise.all([
         api.getContact(id),
         api.getContactTimeline(id),
         api.getContactMemory(id),
+        api.getContactAccountStatus(id).catch(() => null),
+        api.getContactMessages(id).catch(() => null),
       ])
       setContact(await cRes.json())
       setTimeline(await tRes.json())
       setMemory(await mRes.json())
-    } catch (e) {
+      if (aRes && aRes.ok) setAccountStatus(await aRes.json())
+      if (msgRes && msgRes.ok) {
+        const md = await msgRes.json()
+        setMessages(md.messages || [])
+      }
+    } catch {
       alert("Failed to load contact data")
     } finally {
       setLoading(false)
+    }
+  }
+
+  async function handleSend(e: React.FormEvent) {
+    e.preventDefault()
+    if (!msgText.trim()) return
+    setSending(true)
+    setMsgFeedback(null)
+    try {
+      const res = await api.sendContactMessage(id, msgText.trim())
+      const data = await res.json()
+      if (data.success) {
+        setMsgText("")
+        setMsgFeedback(
+          data.delivered_in_app
+            ? "Message forwarded directly to their MeetMind account!"
+            : "Message sent via email!"
+        )
+        const msgRes = await api.getContactMessages(id)
+        if (msgRes.ok) {
+          const md = await msgRes.json()
+          setMessages(md.messages || [])
+        }
+      } else {
+        setMsgFeedback(data.detail || "Could not forward message")
+      }
+    } finally {
+      setSending(false)
     }
   }
 
@@ -67,17 +107,22 @@ export default function ContactDetailPage() {
             {contact.full_name.charAt(0).toUpperCase()}
           </div>
           <div>
-            <h1 className="text-2xl font-bold text-navy-50">{contact.full_name}</h1>
+            <div className="flex items-center gap-2">
+              <h1 className="text-2xl font-bold text-navy-50">{contact.full_name}</h1>
+              {accountStatus?.has_account && (
+                <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs flex items-center gap-1">
+                  <CheckCircle className="w-3 h-3" /> MeetMind Account Linked
+                </span>
+              )}
+            </div>
             <p className="text-navy-400 text-sm">{contact.company || "No company"}</p>
           </div>
         </div>
         <div className="flex gap-2">
           <Button asChild variant="outline">
-            <Link href={`/contacts/${id}/edit`}>
-              <Edit2 className="mr-2 w-4 h-4" /> Edit
-            </Link>
+            <Link href={`/contacts/${id}/gaps`}>Gaps</Link>
           </Button>
-          <Button className="bg-red-600 hover:bg-red-700 text-white" onClick={() => router.push("/contacts")}>
+          <Button variant="outline" onClick={() => router.push("/contacts")}>
             Back
           </Button>
         </div>
@@ -85,12 +130,62 @@ export default function ContactDetailPage() {
 
       {/* Contact info */}
       <div className="card grid md:grid-cols-3 gap-6">
-        <InfoCard label="Email" value={contact.email || "—"} icon={<Calendar />} />
-        <InfoCard label="Job Title" value={contact.job_title || "—"} icon={<Calendar />} />
-        <InfoCard label="Phone" value={contact.phone || "—"} icon={<Calendar />} />
-        {contact.notes && (
-          <InfoCard label="Notes" value={contact.notes} icon={<Calendar />} />
-        )}
+        <InfoCard label="Email" value={contact.email || "—"} />
+        <InfoCard label="Job Title" value={contact.job_title || "—"} />
+        <InfoCard label="Phone" value={contact.phone || "—"} />
+        {contact.notes && <InfoCard label="Notes" value={contact.notes} />}
+      </div>
+
+      {/* Direct Messages to Contact Account */}
+      <div className="card space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-bold text-navy-50 flex items-center gap-2">
+            <MessageSquare className="w-5 h-5 text-emerald-400" /> Messages
+          </h2>
+          <span className="text-xs text-navy-400">
+            {accountStatus?.has_account
+              ? `Forwards live to ${accountStatus.account_name || contact.email}'s account`
+              : "Forwards via email when SMTP is configured"}
+          </span>
+        </div>
+
+        <div className="rounded-lg bg-navy-950 border border-navy-800 p-4 max-h-64 overflow-y-auto space-y-2.5">
+          {messages.length === 0 ? (
+            <p className="text-sm text-navy-500 text-center py-4">No messages exchanged yet.</p>
+          ) : (
+            messages.map((m) => (
+              <div
+                key={m.id}
+                className={`p-3 rounded-lg text-sm max-w-[85%] ${
+                  m.direction === "sent"
+                    ? "ml-auto bg-accent-900/40 border border-accent-700/50 text-navy-100"
+                    : "bg-navy-800 border border-navy-700 text-navy-200"
+                }`}
+              >
+                <p>{m.message}</p>
+                <p className="text-[10px] text-navy-400 mt-1">
+                  {m.direction === "sent" ? "You" : m.sender_name || contact.full_name} ·{" "}
+                  {new Date(m.created_at).toLocaleString()}
+                </p>
+              </div>
+            ))
+          )}
+        </div>
+
+        {msgFeedback && <p className="text-xs text-emerald-300">{msgFeedback}</p>}
+
+        <form onSubmit={handleSend} className="flex gap-2">
+          <input
+            type="text"
+            value={msgText}
+            onChange={(e) => setMsgText(e.target.value)}
+            placeholder={`Send a message to ${contact.full_name}...`}
+            className="flex-1 px-3 py-2 rounded-lg border border-navy-700 bg-navy-950 text-navy-100 text-sm"
+          />
+          <Button type="submit" disabled={sending || !msgText.trim()} className="bg-accent-600 hover:bg-accent-700 text-white">
+            <Send className="mr-2 w-4 h-4" /> Send
+          </Button>
+        </form>
       </div>
 
       {/* Timeline */}
@@ -116,7 +211,7 @@ export default function ContactDetailPage() {
                   <Link href={`/meetings/${m.id}`} className="text-navy-200 font-medium hover:text-accent-400">
                     {m.title}
                   </Link>
-                  <span className="text-xs font-medium text-navy-600 bg-navy-800 px-2 py-0.5 rounded">
+                  <span className="text-xs font-medium text-navy-400 bg-navy-800 px-2 py-0.5 rounded">
                     {new Date(m.meeting_date).toLocaleDateString()}
                   </span>
                 </div>
@@ -156,15 +251,7 @@ export default function ContactDetailPage() {
   )
 }
 
-function InfoCard({
-  label,
-  value,
-  icon,
-}: {
-  label: string
-  value: string
-  icon: React.ReactElement
-}) {
+function InfoCard({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-lg bg-navy-900 border border-navy-800 p-4">
       <p className="text-xs font-medium text-navy-400 uppercase mb-2">{label}</p>

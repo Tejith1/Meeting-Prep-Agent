@@ -85,6 +85,10 @@ export default function MeetingDetailPage() {
   const [interimLine, setInterimLine] = useState("")
   const recognitionRef = useRef<any>(null)
 
+  // Active Chrome extension live capture session synced from backend
+  const [activeExtSession, setActiveExtSession] = useState<any>(null)
+  const [extLiveText, setExtLiveText] = useState<string>("")
+
   // Manual add task
   const [showAddTask, setShowAddTask] = useState(false)
   const [newTaskDesc, setNewTaskDesc] = useState("")
@@ -101,6 +105,62 @@ export default function MeetingDetailPage() {
       loadMeetingData()
     }
   }, [isLoggedIn, authLoading, id, router])
+
+  // Poll for active Chrome extension live capture for this meeting
+  useEffect(() => {
+    if (!isLoggedIn || !id) return
+    const checkLive = async () => {
+      try {
+        const res = await api.getLiveCaptureStatus()
+        if (!res.ok) return
+        const data = await res.json()
+        const match = (data.active_sessions || []).find((s: any) => s.meeting_id === id)
+        if (match) {
+          setActiveExtSession(match)
+          const tRes = await api.getLiveCaptureTranscript(match.session_id)
+          if (tRes.ok) {
+            const td = await tRes.json()
+            if (td.text) {
+              setExtLiveText(td.text)
+              setTranscriptText(td.text)
+            }
+          }
+        } else {
+          setActiveExtSession((prev: any) => {
+            if (prev) {
+              // Session just stopped -> reload full meeting/tasks!
+              loadMeetingData()
+            }
+            return null
+          })
+        }
+      } catch {}
+    }
+    checkLive()
+    const timer = setInterval(checkLive, 3000)
+    return () => clearInterval(timer)
+  }, [isLoggedIn, id])
+
+  async function handleStopExtensionCapture() {
+    if (!activeExtSession) return
+    setProcessing(true)
+    setErrorMsg(null)
+    try {
+      const res = await api.stopLiveCapture(activeExtSession.session_id, {
+        meeting_id: id,
+        auto_process: true,
+      })
+      if (res.ok) {
+        setActiveExtSession(null)
+        setInfoMsg("Live recording stopped! Transcript saved and tasks automatically classified & assigned.")
+        await loadMeetingData()
+      }
+    } catch (e: any) {
+      setErrorMsg(e.message || "Failed to stop live capture")
+    } finally {
+      setProcessing(false)
+    }
+  }
 
   async function loadMeetingData() {
     setLoading(true)
@@ -388,6 +448,35 @@ export default function MeetingDetailPage() {
       {infoMsg && (
         <div className="p-3 rounded-lg bg-emerald-900/25 border border-emerald-800 text-emerald-300 text-sm">
           {infoMsg}
+        </div>
+      )}
+
+      {/* Active Extension Live Recording Banner */}
+      {activeExtSession && (
+        <div className="card border border-red-600/60 bg-red-950/20 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <span className="w-3 h-3 rounded-full bg-red-500 animate-pulse" />
+              <div>
+                <p className="text-sm font-bold text-red-200">Live Recording Active (Extension)</p>
+                <p className="text-xs text-navy-300">
+                  Capturing from {activeExtSession.platform} · {activeExtSession.line_count || 0} transcript lines captured so far
+                </p>
+              </div>
+            </div>
+            <Button
+              onClick={handleStopExtensionCapture}
+              disabled={processing}
+              className="bg-red-600 hover:bg-red-700 text-white"
+            >
+              <Square className="mr-2 w-4 h-4" /> Stop &amp; Classify Tasks
+            </Button>
+          </div>
+          {extLiveText && (
+            <div className="rounded-lg bg-navy-950 border border-navy-800 p-3 max-h-40 overflow-y-auto text-xs text-navy-200 font-mono whitespace-pre-wrap">
+              {extLiveText}
+            </div>
+          )}
         </div>
       )}
 

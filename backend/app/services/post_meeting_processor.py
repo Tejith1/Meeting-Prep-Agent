@@ -30,6 +30,7 @@ from app.services.gemini_service import gemini_service
 from app.services.memory_service import MemoryService
 from app.services.retrieval_service import RetrievalService
 from app.services.task_utils import encode_task_meta, normalize_category
+from app.services.notification_hub import notify_task_assigned
 from app.core.config import settings
 import logging
 
@@ -602,6 +603,19 @@ RULES:
             )
             self.db.add(action_item)
             action_items.append(action_item)
+            if matched_contact:
+                try:
+                    await notify_task_assigned(
+                        self.db,
+                        task_description=description,
+                        meeting=meeting,
+                        assigner_user_id=str(user_id),
+                        contact=matched_contact,
+                        category=ai.get("category"),
+                        deadline=action_item.deadline,
+                    )
+                except Exception as n_err:
+                    logger.warning(f"Task notification failed: {n_err}")
 
         await self.db.flush()
         return action_items

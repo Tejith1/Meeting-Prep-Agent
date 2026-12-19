@@ -31,6 +31,7 @@ from app.services.task_utils import (
     is_task_overdue,
     normalize_category,
 )
+from app.services.notification_hub import notify_task_assigned
 
 router = APIRouter(prefix="/api/action-items", tags=["action-items"])
 
@@ -197,18 +198,21 @@ async def get_meeting_action_items(
     current_user: User = Depends(get_current_user),
 ):
     """Get all action items for a specific meeting."""
-    result = await db.execute(
-        select(Meeting).where(and_(Meeting.id == meeting_id, Meeting.user_id == current_user.id))
-    )
-    if not result.scalar_one_or_none():
+    # Gather participant IDs of this meeting + allow invited users
+    m_res = await db.execute(select(Meeting).where(Meeting.id == meeting_id))
+    meeting = m_res.scalar_one_or_none()
+    if not meeting:
+        raise HTTPException(status_code=404, detail="Meeting not found")
+    from app.api.meetings import _user_can_view_meeting
+    if not await _user_can_view_meeting(db, meeting, current_user):
         raise HTTPException(status_code=404, detail="Meeting not found")
 
     result = await db.execute(
         select(ActionItem)
-        .where(and_(ActionItem.meeting_id == meeting_id, ActionItem.user_id == current_user.id))
+        .where(ActionItem.meeting_id == meeting_id)
         .order_by(ActionItem.priority.asc(), ActionItem.created_at.asc())
     )
-    return await _enrich_action_items(db, current_user.id, result.scalars().all())
+    return await _enrich_action_items(db, meeting.user_id, result.scalars().all())
 
 
 @router.post("", response_model=ActionItemResponse)
@@ -225,10 +229,12 @@ async def create_action_item(
         raise HTTPException(status_code=404, detail="Meeting not found")
 
     owner_name = None
+    owner_contact = None
     if action_item.owner_id:
         contact = await db.get(Contact, action_item.owner_id)
         if contact and str(contact.user_id) == str(current_user.id):
             owner_name = contact.full_name
+            owner_contact = contact
 
     src_ref = encode_task_meta(
         category=action_item.category or "other",
@@ -252,6 +258,18 @@ async def create_action_item(
     db.add(ai)
     await db.commit()
     await db.refresh(ai)
+    if owner_contact:
+        m_obj = await db.get(Meeting, action_item.meeting_id)
+        if m_obj:
+            try:
+                await notify_task_assigned(
+                    db, ai.description, m_obj, str(current_user.id), owner_contact,
+                    category=action_item.category, deadline=ai.deadline,
+                    assigner_name=current_user.full_name or current_user.email,
+                    assigner_email=current_user.email,
+                )
+            except Exception:
+                pass
     return (await _enrich_action_items(db, current_user.id, [ai]))[0]
 
 
@@ -291,6 +309,8 @@ async def update_action_item(
     meta = decode_task_meta(ai.source_reference)
     fields_set = update.model_fields_set
 
+    reassigned_contact = None
+    old_owner_id = str(ai.owner_id) if ai.owner_id else None
     if update.description is not None:
         ai.description = update.description
     if "owner_id" in fields_set:
@@ -300,6 +320,8 @@ async def update_action_item(
             meta["owner_name"] = contact.full_name if contact else meta.get("owner_name")
             if not ai.contact_id:
                 ai.contact_id = update.owner_id
+            if str(update.owner_id) != old_owner_id:
+                reassigned_contact = contact
         else:
             meta["owner_name"] = None
     if "contact_id" in fields_set:
@@ -326,6 +348,18 @@ async def update_action_item(
     ai.updated_at = datetime.utcnow()
     await db.commit()
     await db.refresh(ai)
+    if reassigned_contact:
+        m_obj = await db.get(Meeting, ai.meeting_id)
+        if m_obj:
+            try:
+                await notify_task_assigned(
+                    db, ai.description, m_obj, str(current_user.id), reassigned_contact,
+                    category=meta.get("category"), deadline=ai.deadline,
+                    assigner_name=current_user.full_name or current_user.email,
+                    assigner_email=current_user.email,
+                )
+            except Exception:
+                pass
     return (await _enrich_action_items(db, current_user.id, [ai]))[0]
 
 

@@ -23,11 +23,36 @@ from app.services.transcript_processor import transcript_processor
 from app.services.gemini_service import gemini_service
 from app.services.memory_service import MemoryService
 from app.services.post_meeting_processor import PostMeetingProcessor
+from app.services.notification_hub import notify_meeting_participants
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/meetings", tags=["meetings"])
 transcripts_router = APIRouter(prefix="/api/transcripts", tags=["transcripts"])
+
+
+async def _get_invited_meeting_ids(db: AsyncSession, user: User) -> set:
+    """Return meeting IDs where this user's email matches a participant contact."""
+    if not user.email:
+        return set()
+    email_lower = user.email.strip().lower()
+    c_res = await db.execute(select(Contact))
+    matching_contact_ids = {
+        c.id for c in c_res.scalars().all() if c.email and c.email.strip().lower() == email_lower
+    }
+    if not matching_contact_ids:
+        return set()
+    p_res = await db.execute(
+        select(MeetingParticipant).where(MeetingParticipant.contact_id.in_(list(matching_contact_ids)))
+    )
+    return {p.meeting_id for p in p_res.scalars().all()}
+
+
+async def _user_can_view_meeting(db: AsyncSession, meeting: Meeting, user: User) -> bool:
+    if str(meeting.user_id) == str(user.id):
+        return True
+    invited_ids = await _get_invited_meeting_ids(db, user)
+    return meeting.id in invited_ids
 
 
 async def _upsert_transcript(
@@ -143,9 +168,15 @@ async def list_meetings(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    stmt = select(Meeting).where(Meeting.user_id == current_user.id).options(
-        selectinload(Meeting.participants).selectinload(MeetingParticipant.contact)
-    )
+    invited_ids = await _get_invited_meeting_ids(db, current_user)
+    if invited_ids:
+        stmt = select(Meeting).where(
+            or_(Meeting.user_id == current_user.id, Meeting.id.in_(list(invited_ids)))
+        )
+    else:
+        stmt = select(Meeting).where(Meeting.user_id == current_user.id)
+
+    stmt = stmt.options(selectinload(Meeting.participants).selectinload(MeetingParticipant.contact))
 
     if search:
         stmt = stmt.where(
@@ -169,6 +200,7 @@ async def create_meeting(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
+    contacts: List[Contact] = []
     if meeting_data.participant_ids:
         result = await db.execute(
             select(Contact).where(
@@ -203,7 +235,17 @@ async def create_meeting(
 
     await db.commit()
     await db.refresh(meeting)
-    return meeting
+
+    notified = []
+    if contacts:
+        try:
+            notified = await notify_meeting_participants(db, meeting, current_user, contacts, is_update=False)
+        except Exception as e:
+            logger.warning(f"Failed to notify meeting participants: {e}")
+
+    resp = MeetingResponse.model_validate(meeting)
+    resp.notified_contacts = notified
+    return resp
 
 
 @router.get("/{meeting_id}", response_model=MeetingDetailResponse)
@@ -214,11 +256,11 @@ async def get_meeting(
 ):
     result = await db.execute(
         select(Meeting)
-        .where(and_(Meeting.id == meeting_id, Meeting.user_id == current_user.id))
+        .where(Meeting.id == meeting_id)
         .options(selectinload(Meeting.participants).selectinload(MeetingParticipant.contact))
     )
     meeting = result.scalar_one_or_none()
-    if not meeting:
+    if not meeting or not await _user_can_view_meeting(db, meeting, current_user):
         raise HTTPException(status_code=404, detail="Meeting not found")
     return MeetingDetailResponse(
         id=meeting.id,
@@ -391,9 +433,11 @@ async def get_transcript(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    result = await db.execute(
-        select(Transcript).where(and_(Transcript.meeting_id == meeting_id, Transcript.user_id == current_user.id))
-    )
+    m_res = await db.execute(select(Meeting).where(Meeting.id == meeting_id))
+    meeting = m_res.scalar_one_or_none()
+    if not meeting or not await _user_can_view_meeting(db, meeting, current_user):
+        raise HTTPException(status_code=404, detail="Meeting not found")
+    result = await db.execute(select(Transcript).where(Transcript.meeting_id == meeting_id))
     transcript = result.scalar_one_or_none()
     if not transcript:
         raise HTTPException(status_code=404, detail="Transcript not found")
@@ -406,9 +450,11 @@ async def get_transcript_text(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    result = await db.execute(
-        select(Transcript).where(and_(Transcript.meeting_id == meeting_id, Transcript.user_id == current_user.id))
-    )
+    m_res = await db.execute(select(Meeting).where(Meeting.id == meeting_id))
+    meeting = m_res.scalar_one_or_none()
+    if not meeting or not await _user_can_view_meeting(db, meeting, current_user):
+        raise HTTPException(status_code=404, detail="Meeting not found")
+    result = await db.execute(select(Transcript).where(Transcript.meeting_id == meeting_id))
     transcript = result.scalar_one_or_none()
     if not transcript:
         raise HTTPException(status_code=404, detail="Transcript not found")
@@ -487,9 +533,11 @@ async def get_summary(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    result = await db.execute(
-        select(MeetingSummary).where(and_(MeetingSummary.meeting_id == meeting_id, MeetingSummary.user_id == current_user.id))
-    )
+    m_res = await db.execute(select(Meeting).where(Meeting.id == meeting_id))
+    meeting = m_res.scalar_one_or_none()
+    if not meeting or not await _user_can_view_meeting(db, meeting, current_user):
+        raise HTTPException(status_code=404, detail="Meeting not found")
+    result = await db.execute(select(MeetingSummary).where(MeetingSummary.meeting_id == meeting_id))
     summary = result.scalar_one_or_none()
     if not summary:
         raise HTTPException(status_code=404, detail="Summary not found")

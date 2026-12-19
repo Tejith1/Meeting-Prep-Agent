@@ -1,12 +1,19 @@
 """MeetMind Speech-to-Text Service
-Handles real-time audio transcription using local faster-whisper (free, offline)."""
+High-sensitivity real-time transcription using local faster-whisper.
+Includes server-side AGC normalization + ultra-low VAD threshold + no-VAD fallback
+so even quiet voices and whispers are captured reliably."""
 
 import asyncio
+import io
 import logging
 import os
+import re
 import tempfile
 import time
+import wave
 from typing import AsyncGenerator, Optional, List, Dict
+
+import numpy as np
 
 from app.core.config import settings
 
@@ -19,9 +26,81 @@ except ImportError:
     WHISPER_AVAILABLE = False
     logger.warning("faster-whisper not installed. STT will use fallback message.")
 
+# Common Whisper hallucinations produced on near-silence when sensitivity is cranked up
+_HALLUCINATION_PATTERNS = [
+    re.compile(r"^\s*(thank you for watching|thanks for watching|please subscribe|subscribe to|subtitles by|captions by|amara\.org|you)\s*[.!?]*\s*$", re.I),
+    re.compile(r"^[\s.,!?…\-–—]+$"),
+]
+
+
+def _is_hallucination(text: str) -> bool:
+    t = (text or "").strip()
+    if not t:
+        return True
+    for pat in _HALLUCINATION_PATTERNS:
+        if pat.match(t):
+            return True
+    return False
+
+
+def _amplify_wav_bytes(audio_data: bytes, target_peak: float = 0.88, max_gain: float = 35.0) -> tuple[bytes, float, float]:
+    """
+    Apply DC removal, ~80Hz high-pass filter, and AGC peak normalization to PCM16 WAV bytes.
+    Returns (processed_wav_bytes, rms, peak).
+    """
+    if audio_data[:4] != b"RIFF":
+        return audio_data, 1.0, 1.0
+    try:
+        with wave.open(io.BytesIO(audio_data), "rb") as wf:
+            channels = wf.getnchannels()
+            sampwidth = wf.getsampwidth()
+            framerate = wf.getframerate()
+            raw_frames = wf.readframes(wf.getnframes())
+
+        if sampwidth != 2 or not raw_frames:
+            return audio_data, 0.0, 0.0
+
+        samples = np.frombuffer(raw_frames, dtype=np.int16).astype(np.float32) / 32768.0
+        if channels > 1:
+            samples = samples.reshape(-1, channels).mean(axis=1)
+
+        if samples.size == 0:
+            return audio_data, 0.0, 0.0
+
+        # Remove DC offset
+        samples = samples - np.mean(samples)
+
+        # Gentle high-pass (~80Hz) using fast first-order difference smoothing
+        if samples.size > 16:
+            smoothed = np.convolve(samples, np.ones(12, dtype=np.float32) / 12.0, mode="same")
+            samples = samples - 0.18 * smoothed
+
+        rms = float(np.sqrt(np.mean(samples * samples)))
+        peak = float(np.max(np.abs(samples)))
+
+        if peak < 0.00004 or rms < 0.000025:
+            return audio_data, rms, peak
+
+        gain = min(max_gain, max(1.0, target_peak / peak))
+        boosted = samples * gain
+        # Soft tanh limiter avoids harsh distortion on loud peaks while lifting whispers
+        boosted = np.where(np.abs(boosted) > 0.9, np.tanh(boosted), boosted)
+        pcm16 = np.clip(boosted * 32767.0, -32768, 32767).astype(np.int16)
+
+        out_buf = io.BytesIO()
+        with wave.open(out_buf, "wb") as out_wf:
+            out_wf.setnchannels(1)
+            out_wf.setsampwidth(2)
+            out_wf.setframerate(framerate)
+            out_wf.writeframes(pcm16.tobytes())
+        return out_buf.getvalue(), rms, peak
+    except Exception as e:
+        logger.debug(f"WAV normalization skipped: {e}")
+        return audio_data, 1.0, 1.0
+
 
 class STTService:
-    """Real-time speech-to-text transcription service using local Whisper."""
+    """High-sensitivity real-time speech-to-text transcription using local Whisper."""
 
     def __init__(
         self,
@@ -36,7 +115,6 @@ class STTService:
         self.compute_type = compute_type or settings.WHISPER_COMPUTE_TYPE
         self.model = None
         self._init_lock = False
-        # Lazy-load model on first transcription so backend startup stays instant
         if os.environ.get("PRELOAD_WHISPER", "").lower() in ("1", "true", "yes"):
             self._ensure_model()
 
@@ -62,28 +140,65 @@ class STTService:
         finally:
             self._init_lock = False
 
-    def transcribe_file_sync(self, file_path: str) -> Optional[str]:
-        """Synchronously transcribe an audio file (WAV, WebM, MP3, M4A, OGG)."""
+    def _run_whisper(self, file_path: str, use_vad: bool = True) -> str:
+        kwargs = dict(
+            language=self.language,
+            beam_size=3,
+            temperature=0.0,
+            no_speech_threshold=0.95,
+            log_prob_threshold=-1.8,
+            compression_ratio_threshold=2.8,
+            condition_on_previous_text=False,
+        )
+        if use_vad:
+            kwargs["vad_filter"] = True
+            # Ultra-sensitive VAD tuned for soft speech and whispers (default is 0.5)
+            kwargs["vad_parameters"] = dict(
+                threshold=0.10,
+                min_speech_duration_ms=80,
+                min_silence_duration_ms=250,
+                speech_pad_ms=400,
+            )
+        else:
+            kwargs["vad_filter"] = False
+
+        segments, _info = self.model.transcribe(file_path, **kwargs)
+        text = " ".join(seg.text.strip() for seg in segments if seg.text and seg.text.strip()).strip()
+        return text
+
+    def transcribe_file_sync(self, file_path: str, rms_hint: float = 1.0) -> Optional[str]:
+        """Synchronously transcribe an audio file with whisper-sensitive VAD + no-VAD fallback."""
         self._ensure_model()
         if not self.model:
             return None
-        segments, _info = self.model.transcribe(
-            file_path,
-            language=self.language,
-            beam_size=1,
-            vad_filter=True,
-            vad_parameters=dict(min_silence_duration_ms=400),
-        )
-        text = " ".join(seg.text.strip() for seg in segments if seg.text and seg.text.strip()).strip()
-        return text or None
+
+        text = self._run_whisper(file_path, use_vad=True)
+        # If VAD filtered out a quiet whisper, retry WITHOUT VAD so low voices aren't lost
+        if _is_hallucination(text) and rms_hint >= 0.00008:
+            text_novad = self._run_whisper(file_path, use_vad=False)
+            if not _is_hallucination(text_novad):
+                text = text_novad
+
+        if _is_hallucination(text):
+            return None
+        return text
 
     def _transcribe_bytes_sync(self, audio_data: bytes, suffix: str = ".wav") -> Optional[str]:
+        rms = 1.0
+        if suffix == ".wav":
+            audio_data, rms, peak = _amplify_wav_bytes(audio_data)
+            if peak < 0.00004 or rms < 0.000025:
+                return None
+
         tmp_path = None
         try:
             with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
                 tmp.write(audio_data)
                 tmp_path = tmp.name
-            return self.transcribe_file_sync(tmp_path)
+            text = self.transcribe_file_sync(tmp_path, rms_hint=rms)
+            if text:
+                logger.info(f"Transcribed chunk (rms={rms:.5f}): {text[:80]}")
+            return text
         finally:
             if tmp_path and os.path.exists(tmp_path):
                 try:
@@ -92,7 +207,6 @@ class STTService:
                     pass
 
     async def transcribe_chunk(self, audio_data: bytes, suffix: Optional[str] = None) -> Optional[str]:
-        """Transcribe a single self-contained audio buffer off the event loop."""
         if not audio_data or len(audio_data) < 200:
             return None
         if suffix is None:
@@ -113,11 +227,6 @@ class STTService:
     async def transcribe_stream(
         self, audio_chunks: AsyncGenerator[bytes, None]
     ) -> AsyncGenerator[dict, None]:
-        """
-        Transcribe streaming audio chunks.
-        - Self-contained WAV chunks (RIFF header): transcribed immediately per chunk.
-        - Raw WebM chunks: remembers initial EBML header and prepends it for subsequent slices.
-        """
         self._ensure_model()
         if not self.model:
             async for _chunk in audio_chunks:
@@ -137,7 +246,6 @@ class STTService:
             if not chunk:
                 continue
 
-            # Self-contained WAV chunk -> transcribe right away (no header corruption!)
             if chunk[:4] == b"RIFF":
                 text = await self.transcribe_chunk(chunk, suffix=".wav")
                 if text:
@@ -149,7 +257,6 @@ class STTService:
                     }
                 continue
 
-            # WebM streaming fallback: preserve the first EBML init chunk
             if chunk[:4] == b"\x1a\x45\xdf\xa3" and webm_header is None:
                 webm_header = bytes(chunk)
                 webm_buffer.extend(chunk)
@@ -161,7 +268,6 @@ class STTService:
             webm_buffer.extend(chunk)
             webm_chunks += 1
 
-            # Transcribe roughly every ~3-4s of accumulated WebM audio
             if len(webm_buffer) >= 48000 or webm_chunks >= 25:
                 payload = bytes(webm_buffer)
                 webm_buffer = bytearray()
@@ -175,7 +281,6 @@ class STTService:
                         "is_final": True,
                     }
 
-        # Flush remaining WebM buffer
         if webm_buffer:
             text = await self.transcribe_chunk(bytes(webm_buffer), suffix=".webm")
             if text:
@@ -197,7 +302,6 @@ class TranscriptBuffer:
         cleaned = (text or "").strip()
         if not cleaned or not is_final:
             return
-        # Deduplicate exact immediate repeats
         if self.entries and self.entries[-1]["text"] == cleaned and self.entries[-1]["speaker"] == speaker:
             return
         entry = {
@@ -217,7 +321,6 @@ class TranscriptBuffer:
         return "\n".join(f"{e['speaker']}: {e['text']}" for e in self.entries if e.get("is_final"))
 
 
-# Global instances
 stt_service = STTService()
 transcript_buffers: Dict[str, TranscriptBuffer] = {}
 

@@ -26,6 +26,8 @@ document.addEventListener('DOMContentLoaded', () => {
   let activeTabId = null;
   let recordingStartTime = null;
   let timerInterval = null;
+  let transcriptPollInterval = null;
+  let currentSessionId = null;
 
   function showError(msg) {
     if (!msg) {
@@ -60,9 +62,15 @@ document.addEventListener('DOMContentLoaded', () => {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (tab) {
         activeTabId = tab.id || null;
-        if (tab.url && !meetingUrlInput.value) {
-          meetingUrlInput.value = tab.url;
-          platformSelect.value = detectPlatform(tab.url);
+        const url = tab.url || '';
+        const isInternal =
+          url.startsWith('chrome://') ||
+          url.startsWith('edge://') ||
+          url.startsWith('chrome-extension://') ||
+          url.startsWith('about:');
+        if (url && !isInternal && !meetingUrlInput.value) {
+          meetingUrlInput.value = url;
+          platformSelect.value = detectPlatform(url);
         }
       }
     } catch {}
@@ -73,7 +81,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const resp = await chrome.runtime.sendMessage({ type: 'GET_MEETINGS' });
       const meetings = Array.isArray(resp?.meetings) ? resp.meetings : [];
       const currentVal = meetingSelect.value;
-      meetingSelect.innerHTML = '<option value="">Auto-create meeting when stopped</option>';
+      meetingSelect.innerHTML = '<option value="">Auto-match URL / create meeting</option>';
       for (const m of meetings) {
         const opt = document.createElement('option');
         opt.value = m.id;
@@ -122,6 +130,42 @@ document.addEventListener('DOMContentLoaded', () => {
     liveTranscriptBox.scrollTop = liveTranscriptBox.scrollHeight;
   }
 
+  function startTranscriptPolling(sessionId) {
+    if (transcriptPollInterval) clearInterval(transcriptPollInterval);
+    if (!sessionId) return;
+    currentSessionId = sessionId;
+    const poll = async () => {
+      try {
+        const res = await fetch(`http://localhost:8000/api/v1/live-capture/${sessionId}/transcript`);
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.entries) && data.entries.length > 0) {
+            renderTranscript(data.entries);
+          }
+          if (data.meeting_id && meetingSelect.value !== data.meeting_id) {
+            // Reflect auto-linked meeting ID
+            for (const opt of meetingSelect.options) {
+              if (opt.value === data.meeting_id) {
+                meetingSelect.value = data.meeting_id;
+                break;
+              }
+            }
+          }
+        }
+      } catch {}
+    };
+    poll();
+    transcriptPollInterval = setInterval(poll, 2000);
+  }
+
+  function stopTranscriptPolling() {
+    if (transcriptPollInterval) {
+      clearInterval(transcriptPollInterval);
+      transcriptPollInterval = null;
+    }
+    currentSessionId = null;
+  }
+
   async function loadCaptureState() {
     try {
       const response = await chrome.runtime.sendMessage({ type: 'CAPTURE_STATUS' });
@@ -134,10 +178,12 @@ document.addEventListener('DOMContentLoaded', () => {
         connectBtn.disabled = true;
         disconnectBtn.disabled = false;
         renderTranscript(response.recentTranscript || []);
+        startTranscriptPolling(response.sessionId);
       } else {
         captureStatusEl.textContent = 'Not recording';
         timerSection.style.display = 'none';
         stopRecordingTimer();
+        stopTranscriptPolling();
         connectBtn.disabled = false;
         disconnectBtn.disabled = true;
         if (response?.lastProcessedResult?.meeting_id) {
@@ -235,6 +281,10 @@ document.addEventListener('DOMContentLoaded', () => {
       meetingId,
     });
     if (response?.success) {
+      if (response.meetingId) {
+        await loadMeetingsDropdown();
+        meetingSelect.value = response.meetingId;
+      }
       await refreshUI();
     } else {
       connectBtn.disabled = false;
@@ -247,7 +297,9 @@ document.addEventListener('DOMContentLoaded', () => {
     disconnectBtn.disabled = true;
     captureStatusEl.textContent = 'Saving & classifying tasks...';
     const response = await chrome.runtime.sendMessage({ type: 'CAPTURE_STOP' });
-    if (response?.success && response?.result?.meeting_id) {
+    if (response && response.success === false) {
+      showError(response.error || 'Failed to stop recording');
+    } else if (response?.result?.meeting_id) {
       showResult(response.result);
     } else if (!response?.result?.transcript_length) {
       showError('Recording stopped, but no speech was detected.');
@@ -259,8 +311,14 @@ document.addEventListener('DOMContentLoaded', () => {
     if (message.type === 'CAPTURE_STARTED' || message.type === 'CAPTURE_STOPPED') {
       refreshUI();
     }
-    if (message.type === 'TRANSCRIPT_UPDATE') {
-      loadCaptureState();
+    if (message.type === 'TRANSCRIPT_UPDATE' && message.payload?.type === 'transcript' && message.payload.text) {
+      // Append directly without resetting timer or polling intervals
+      liveTranscriptBox.style.display = 'block';
+      const line = document.createElement('div');
+      line.style.marginBottom = '3px';
+      line.textContent = `${message.payload.speaker || 'Speaker 1'}: ${message.payload.text}`;
+      liveTranscriptBox.appendChild(line);
+      liveTranscriptBox.scrollTop = liveTranscriptBox.scrollHeight;
     }
   });
 

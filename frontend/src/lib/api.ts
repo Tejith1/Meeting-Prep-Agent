@@ -198,6 +198,35 @@ export const api = {
   getMeetingMemory: (meetingId: string) =>
     request(`/api/memory/meeting/${meetingId}`),
 
+  // Notifications & Contact Messages
+  getNotifications: (unreadOnly = false) =>
+    request(`/api/notifications${unreadOnly ? '?unread_only=true' : ''}`),
+  markNotificationRead: (id: string) =>
+    request(`/api/notifications/${id}/read`, { method: 'POST' }),
+  markAllNotificationsRead: () =>
+    request('/api/notifications/read-all', { method: 'POST' }),
+  deleteNotification: (id: string) =>
+    request(`/api/notifications/${id}`, { method: 'DELETE' }),
+  getContactAccountStatus: (contactId: string) =>
+    request(`/api/contacts/${contactId}/account-status`),
+  getContactMessages: (contactId: string) =>
+    request(`/api/contacts/${contactId}/messages`),
+  sendContactMessage: (contactId: string, message: string, subject?: string) =>
+    request(`/api/contacts/${contactId}/message`, {
+      method: 'POST',
+      body: JSON.stringify({ message, subject }),
+    }),
+
+  // Live capture status & stop
+  getLiveCaptureStatus: () => request('/api/v1/live-capture/status'),
+  getLiveCaptureTranscript: (sessionId: string) =>
+    request(`/api/v1/live-capture/${sessionId}/transcript`),
+  stopLiveCapture: (sessionId: string, body?: any) =>
+    request(`/api/v1/live-capture/${sessionId}/stop`, {
+      method: 'POST',
+      body: JSON.stringify(body || { auto_process: true }),
+    }),
+
   // Health
   health: () => request('/health'),
 }

@@ -92,6 +92,7 @@ class MeetingResponse(MeetingBase):
     platform: Optional[str] = None
     timezone: Optional[str] = None
     duration_minutes: Optional[int] = None
+    notified_contacts: List[Dict[str, Any]] = []
     created_at: datetime
     updated_at: datetime
 

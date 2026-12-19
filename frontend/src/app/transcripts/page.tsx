@@ -28,6 +28,7 @@ export default function TranscriptsPage() {
   const router = useRouter()
   const { isLoggedIn, loading: authLoading } = useAuth()
   const [transcripts, setTranscripts] = useState<TranscriptItem[]>([])
+  const [liveSessions, setLiveSessions] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState("")
 
@@ -38,11 +39,26 @@ export default function TranscriptsPage() {
     }
     if (isLoggedIn) {
       loadTranscripts()
+      const checkLive = async () => {
+        try {
+          const res = await api.getLiveCaptureStatus()
+          if (res.ok) {
+            const d = await res.json()
+            setLiveSessions(d.active_sessions || [])
+          }
+        } catch {}
+      }
+      checkLive()
+      const t = setInterval(() => {
+        checkLive()
+        loadTranscripts(true)
+      }, 4000)
+      return () => clearInterval(t)
     }
   }, [isLoggedIn, authLoading, router, search])
 
-  async function loadTranscripts() {
-    setLoading(true)
+  async function loadTranscripts(silent = false) {
+    if (!silent) setLoading(true)
     try {
       const res = await api.getTranscripts(search.trim() || undefined)
       if (res.ok) {
@@ -51,7 +67,7 @@ export default function TranscriptsPage() {
     } catch (e) {
       console.error("Failed to load transcripts:", e)
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }
 
@@ -99,6 +115,25 @@ export default function TranscriptsPage() {
           className="w-full pl-9 pr-4 py-2.5 rounded-lg border border-navy-700 bg-navy-950 text-navy-50 placeholder-navy-400 focus:border-accent-500 focus:outline-none focus:ring-1 focus:ring-accent-500"
         />
       </div>
+
+      {liveSessions.length > 0 && (
+        <div className="card border border-red-600/60 bg-red-950/20 space-y-2">
+          {liveSessions.map((s) => (
+            <div key={s.session_id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" />
+                <span className="text-red-200 font-semibold">Live Recording: {s.meeting_title || s.platform}</span>
+                <span className="text-xs text-navy-300">({s.line_count || 0} lines captured)</span>
+              </div>
+              {s.meeting_id && (
+                <Link href={`/meetings/${s.meeting_id}`} className="text-xs text-accent-400 hover:underline">
+                  Open live transcript →
+                </Link>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
 
       {!transcripts.length ? (
         <div className="card text-center py-20">

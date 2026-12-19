@@ -2,14 +2,15 @@ import logging
 from datetime import datetime
 from typing import Optional
 from uuid import UUID
+from urllib.parse import urlsplit, urlunsplit
 from fastapi import APIRouter, Request, Depends
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_
-
 from jose import jwt, JWTError
+
 from app.core.config import settings
-from app.db.base import get_db
+from app.db.base import AsyncSessionLocal, get_db
 from app.models.models import Meeting, MeetingStatus, User
 from app.services.capture_service import capture_service
 from app.services.stt_service import get_transcript_buffer, clear_transcript_buffer
@@ -17,6 +18,51 @@ from app.services.stt_service import get_transcript_buffer, clear_transcript_buf
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/live-capture", tags=["live-capture"])
+
+
+def _normalize_url(url: Optional[str]) -> str:
+    if not url:
+        return ""
+    try:
+        parts = urlsplit(url.strip())
+        path = parts.path.rstrip("/")
+        return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), path, "", ""))
+    except Exception:
+        return url.strip().rstrip("/").lower()
+
+
+async def persist_live_transcript(session_id: str) -> Optional[str]:
+    """Incrementally save the active session's transcript buffer to Supabase so the website updates live."""
+    session = capture_service.get_session(session_id)
+    if not session or not session.meeting_id or not session.user_id:
+        return None
+    buf = get_transcript_buffer(session_id)
+    text = (buf.get_full_transcript() or "").strip()
+    if not text:
+        return None
+    try:
+        async with AsyncSessionLocal() as db:
+            m_res = await db.execute(select(Meeting).where(Meeting.id == UUID(session.meeting_id)))
+            meeting = m_res.scalar_one_or_none()
+            u_res = await db.execute(select(User).where(User.id == UUID(session.user_id)))
+            user = u_res.scalar_one_or_none()
+            if not meeting or not user:
+                return None
+            from app.api.meetings import _upsert_transcript
+            transcript = await _upsert_transcript(
+                db=db,
+                meeting=meeting,
+                user=user,
+                filename=f"live_capture_{session_id[:8]}.txt",
+                file_type="text/plain",
+                file_size=len(text.encode("utf-8")),
+                storage_path=None,
+                raw_text=text,
+            )
+            return str(transcript.id)
+    except Exception as e:
+        logger.warning(f"Incremental transcript sync failed for session {session_id}: {e}")
+        return None
 
 
 class StopCaptureBody(BaseModel):
@@ -55,7 +101,8 @@ async def start_capture(
 ):
     """
     Start live capture for a meeting or call.
-    Accepts parameters via query string OR JSON body so both popup and sidepanel work.
+    Automatically matches an existing Meeting by meeting_url (or creates one right away)
+    so live transcripts appear on the website while recording.
     """
     try:
         body = await request.json()
@@ -68,17 +115,61 @@ async def start_capture(
         pass
 
     user = await _optional_user_from_request(request, db)
+    matched_meeting: Optional[Meeting] = None
+
+    if user:
+        if meeting_id:
+            try:
+                m_res = await db.execute(
+                    select(Meeting).where(
+                        and_(Meeting.id == UUID(meeting_id), Meeting.user_id == user.id)
+                    )
+                )
+                matched_meeting = m_res.scalar_one_or_none()
+            except Exception:
+                matched_meeting = None
+
+        # Auto-match existing meeting by normalized meeting_url!
+        if not matched_meeting and meeting_url:
+            norm_target = _normalize_url(meeting_url)
+            if norm_target:
+                m_res = await db.execute(
+                    select(Meeting).where(Meeting.user_id == user.id).order_by(Meeting.created_at.desc())
+                )
+                for m in m_res.scalars().all():
+                    if _normalize_url(m.meeting_url) == norm_target:
+                        matched_meeting = m
+                        break
+
+        # If still no match, create a meeting immediately so live transcripts show up right away
+        if not matched_meeting:
+            platform_label = (platform or "call").capitalize()
+            auto_title = title or f"{platform_label} Meeting ({datetime.now().strftime('%b %d, %I:%M %p')})"
+            matched_meeting = Meeting(
+                user_id=user.id,
+                title=auto_title,
+                description="Captured live via MeetMind Extension",
+                meeting_date=datetime.utcnow(),
+                meeting_type="live_capture",
+                meeting_url=meeting_url or None,
+                platform=platform or "other",
+                status=MeetingStatus.PROCESSING,
+            )
+            db.add(matched_meeting)
+            await db.commit()
+            await db.refresh(matched_meeting)
 
     session_id = await capture_service.start_capture(
         meeting_url=meeting_url,
         platform=platform or "other",
-        meeting_id=meeting_id,
+        meeting_id=str(matched_meeting.id) if matched_meeting else meeting_id,
         user_id=str(user.id) if user else None,
-        title=title,
+        title=matched_meeting.title if matched_meeting else title,
     )
     return {
         "session_id": session_id,
-        "meeting_id": meeting_id,
+        "meeting_id": str(matched_meeting.id) if matched_meeting else meeting_id,
+        "meeting_title": matched_meeting.title if matched_meeting else title,
         "platform": platform or "other",
     }
 
@@ -90,8 +181,8 @@ async def stop_capture(
     db: AsyncSession = Depends(get_db),
 ):
     """
-    Stop live capture, persist the full transcript to a Meeting (auto-creating one if needed),
-    and automatically classify tasks / decisions / commitments.
+    Stop live capture, persist the full transcript to the linked Meeting,
+    and automatically classify & assign tasks (notifying matched contact holders).
     """
     body_data = StopCaptureBody()
     try:
@@ -105,7 +196,8 @@ async def stop_capture(
     buf = get_transcript_buffer(session_id)
     transcript_text = (buf.get_full_transcript() or "").strip()
     if body_data.transcript_text and body_data.transcript_text.strip():
-        transcript_text = body_data.transcript_text.strip()
+        if len(body_data.transcript_text.strip()) > len(transcript_text):
+            transcript_text = body_data.transcript_text.strip()
 
     user = await _optional_user_from_request(request, db)
     if not user and session and session.user_id:
@@ -187,9 +279,12 @@ async def stop_capture(
 @router.get("/{session_id}/transcript")
 async def get_live_transcript(session_id: str):
     """Fetch the accumulated transcript text for an active capture session."""
+    session = capture_service.get_session(session_id)
     buf = get_transcript_buffer(session_id)
     return {
         "session_id": session_id,
+        "meeting_id": session.meeting_id if session else None,
+        "meeting_title": session.title if session else None,
         "entries": buf.get_recent(200),
         "text": buf.get_full_transcript(),
     }
@@ -205,10 +300,12 @@ async def get_status():
             {
                 "session_id": s.session_id,
                 "meeting_id": s.meeting_id,
+                "meeting_title": s.title,
                 "platform": s.platform,
                 "meeting_url": s.meeting_url,
                 "clients": len(s.clients),
                 "started_at": s.started_at.isoformat(),
+                "line_count": len(get_transcript_buffer(s.session_id).entries),
             }
             for s in capture_service.active_sessions.values()
         ],

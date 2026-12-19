@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
-import { Search, UserPlus, Users, Trash2, Edit2 } from "lucide-react"
+import { Search, UserPlus, Users, Trash2, Edit2, Send, X, CheckCircle } from "lucide-react"
 import Link from "next/link"
 import { api, Contact } from "@/lib/api"
 import { Button } from "@/components/ui/button"
@@ -14,6 +14,14 @@ export default function ContactsPage() {
   const [search, setSearch] = useState("")
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [contactToDelete, setContactToDelete] = useState<string | null>(null)
+
+  // Message modal state
+  const [messageTarget, setMessageTarget] = useState<Contact | null>(null)
+  const [msgSubject, setMsgSubject] = useState("")
+  const [msgBody, setMsgBody] = useState("")
+  const [sendingMsg, setSendingMsg] = useState(false)
+  const [msgFeedback, setMsgFeedback] = useState<{ ok: boolean; text: string } | null>(null)
+
   const { isLoggedIn, loading: authLoading } = useAuth()
   const router = useRouter()
 
@@ -46,8 +54,40 @@ export default function ContactsPage() {
       setContacts(contacts.filter((c) => c.id !== id))
       setShowDeleteConfirm(false)
       setContactToDelete(null)
-    } catch (e) {
+    } catch {
       alert("Failed to delete contact")
+    }
+  }
+
+  function openMessageModal(contact: Contact) {
+    setMessageTarget(contact)
+    setMsgSubject("")
+    setMsgBody("")
+    setMsgFeedback(null)
+  }
+
+  async function handleSendMessage(e: React.FormEvent) {
+    e.preventDefault()
+    if (!messageTarget || !msgBody.trim()) return
+    setSendingMsg(true)
+    setMsgFeedback(null)
+    try {
+      const res = await api.sendContactMessage(messageTarget.id, msgBody.trim(), msgSubject.trim() || undefined)
+      const data = await res.json()
+      if (data.success) {
+        const channels = [
+          data.delivered_in_app ? "in-app notification" : null,
+          data.email_sent ? "email" : null,
+        ].filter(Boolean).join(" & ")
+        setMsgFeedback({ ok: true, text: `Delivered to ${messageTarget.full_name} via ${channels}!` })
+        setMsgBody("")
+      } else {
+        setMsgFeedback({ ok: false, text: data.detail || "Could not deliver message" })
+      }
+    } catch {
+      setMsgFeedback({ ok: false, text: "Failed to forward message" })
+    } finally {
+      setSendingMsg(false)
     }
   }
 
@@ -64,7 +104,7 @@ export default function ContactsPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-navy-50">Contacts</h1>
-          <p className="text-navy-400 mt-1">Manage your relationship memory</p>
+          <p className="text-navy-400 mt-1">Manage your team contacts and send messages directly to their MeetMind account</p>
         </div>
         <Button asChild className="bg-navy-600 hover:bg-navy-700 text-white">
           <Link href="/contacts/new">
@@ -125,13 +165,21 @@ export default function ContactsPage() {
                   <td className="py-3 text-navy-400 text-sm">{contact.email || "—"}</td>
                   <td className="py-3 text-navy-400 text-sm">{contact.phone || "—"}</td>
                   <td className="py-3 text-right">
-                    <div className="flex items-center justify-end gap-2">
+                    <div className="flex items-center justify-end gap-1">
+                      <button
+                        onClick={() => openMessageModal(contact)}
+                        className="p-2 text-accent-400 hover:text-accent-300 transition-colors"
+                        title="Send message to account"
+                      >
+                        <Send className="w-4 h-4" />
+                      </button>
                       <Link href={`/contacts/${contact.id}`} className="p-2 text-navy-400 hover:text-accent-400 transition-colors" title="View">
                         <Edit2 className="w-4 h-4" />
                       </Link>
                       <button
                         onClick={() => { setContactToDelete(contact.id); setShowDeleteConfirm(true) }}
-                        className="p-2 text-navy-400 hover:text-red-400 transition-colors" title="Delete"
+                        className="p-2 text-navy-400 hover:text-red-400 transition-colors"
+                        title="Delete"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -144,10 +192,61 @@ export default function ContactsPage() {
         </div>
       )}
 
+      {/* Forward Message Modal */}
+      {messageTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setMessageTarget(null)} />
+          <div className="relative bg-navy-900 border border-navy-700 rounded-xl p-6 shadow-2xl w-full max-w-md space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-bold text-navy-50">Message {messageTarget.full_name}</h3>
+                <p className="text-xs text-navy-400">{messageTarget.email || "No email on file"}</p>
+              </div>
+              <button onClick={() => setMessageTarget(null)} className="text-navy-400 hover:text-white">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            {msgFeedback && (
+              <div className={`p-3 rounded-lg text-xs flex items-center gap-2 ${
+                msgFeedback.ok
+                  ? "bg-emerald-900/30 border border-emerald-700 text-emerald-300"
+                  : "bg-red-900/30 border border-red-700 text-red-300"
+              }`}>
+                {msgFeedback.ok && <CheckCircle className="w-4 h-4 shrink-0" />}
+                <span>{msgFeedback.text}</span>
+              </div>
+            )}
+            <form onSubmit={handleSendMessage} className="space-y-3">
+              <input
+                type="text"
+                value={msgSubject}
+                onChange={(e) => setMsgSubject(e.target.value)}
+                placeholder="Subject (optional)"
+                className="w-full px-3 py-2 rounded-lg border border-navy-700 bg-navy-950 text-navy-100 text-sm"
+              />
+              <textarea
+                value={msgBody}
+                onChange={(e) => setMsgBody(e.target.value)}
+                rows={4}
+                required
+                placeholder="Write a message to forward to their MeetMind account..."
+                className="w-full px-3 py-2 rounded-lg border border-navy-700 bg-navy-950 text-navy-100 text-sm"
+              />
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="outline" onClick={() => setMessageTarget(null)}>Cancel</Button>
+                <Button type="submit" disabled={sendingMsg} className="bg-accent-600 hover:bg-accent-700 text-white">
+                  <Send className="mr-2 w-4 h-4" /> {sendingMsg ? "Sending..." : "Send Message"}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {showDeleteConfirm && contactToDelete && (
         <div className="fixed inset-0 z-50 flex items-center justify-center">
           <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setShowDeleteConfirm(false)} />
-          <div className="bg-navy-900 border border-navy-700 rounded-xl p-6 shadow-2xl w-full max-w-md">
+          <div className="relative bg-navy-900 border border-navy-700 rounded-xl p-6 shadow-2xl w-full max-w-md">
             <h3 className="text-lg font-bold text-navy-50 mb-2">Delete contact?</h3>
             <p className="text-navy-400 text-sm mb-6">
               This will delete the contact and all associated meeting data. This action cannot be undone.

@@ -139,13 +139,21 @@ async function syncAuthFromOpenTabs() {
   return false;
 }
 
-async function ensureOffscreenDocument() {
-  const existingContexts = await chrome.runtime.getContexts({
-    contextTypes: ['OFFSCREEN_DOCUMENT'],
-    documentUrls: [chrome.runtime.getURL(OFFSCREEN_DOCUMENT_PATH)],
-  });
-  if (existingContexts.length > 0) return;
+async function hasOffscreenDocument() {
+  try {
+    if (chrome.runtime.getContexts) {
+      const existingContexts = await chrome.runtime.getContexts({
+        contextTypes: ['OFFSCREEN_DOCUMENT'],
+        documentUrls: [chrome.runtime.getURL(OFFSCREEN_DOCUMENT_PATH)],
+      });
+      return existingContexts.length > 0;
+    }
+  } catch {}
+  return false;
+}
 
+async function ensureOffscreenDocument() {
+  if (await hasOffscreenDocument()) return;
   await chrome.offscreen.createDocument({
     url: OFFSCREEN_DOCUMENT_PATH,
     reasons: ['USER_MEDIA'],
@@ -153,10 +161,72 @@ async function ensureOffscreenDocument() {
   });
 }
 
+async function closeOffscreenSafely() {
+  try {
+    if (await hasOffscreenDocument()) {
+      await chrome.runtime.sendMessage({ type: 'OFFSCREEN_STOP_CAPTURE' }).catch(() => {});
+      await new Promise((r) => setTimeout(r, 150));
+      await chrome.offscreen.closeDocument().catch(() => {});
+    }
+  } catch {}
+}
+
+async function requestTabStreamId(tabId) {
+  return new Promise((resolve, reject) => {
+    chrome.tabCapture.getMediaStreamId({ targetTabId: tabId }, (id) => {
+      if (chrome.runtime.lastError) {
+        reject(new Error(chrome.runtime.lastError.message));
+      } else {
+        resolve(id);
+      }
+    });
+  });
+}
+
 async function startCaptureSession(meetingUrl, meetingPlatform, tabId, meetingId, title) {
   await loadAuthState();
   if (!isAuthenticated()) {
     throw new Error('Not authenticated. Please sign in first.');
+  }
+
+  // Validate capturable tab URL before invoking tabCapture
+  if (tabId) {
+    try {
+      const tab = await chrome.tabs.get(tabId);
+      const url = tab?.url || '';
+      if (url.startsWith('chrome://') || url.startsWith('edge://') || url.startsWith('chrome-extension://') || url.startsWith('about:')) {
+        throw new Error('Switch to your Google Meet, Zoom, or Teams tab first, then click Start Recording.');
+      }
+    } catch (e) {
+      if (e?.message?.includes('Switch to your')) throw e;
+    }
+  }
+
+  // Always release any stale offscreen tabCapture stream before starting a new one
+  await closeOffscreenSafely();
+  await new Promise((r) => setTimeout(r, 150));
+
+  let streamId = null;
+  if (tabId) {
+    try {
+      streamId = await requestTabStreamId(tabId);
+    } catch (firstErr) {
+      const msg = (firstErr?.message || '').toLowerCase();
+      if (msg.includes('active stream')) {
+        // Force close any lingering offscreen context and retry once
+        await closeOffscreenSafely();
+        await new Promise((r) => setTimeout(r, 350));
+        try {
+          streamId = await requestTabStreamId(tabId);
+        } catch (retryErr) {
+          throw new Error(
+            'This tab still has an active audio capture stream from before reloading. Refresh the Google Meet tab once (F5) or stop the old recording, then click Start Recording again.'
+          );
+        }
+      } else {
+        throw firstErr;
+      }
+    }
   }
 
   const resp = await fetch(`${BACKEND_URL}/api/v1/live-capture/start`, {
@@ -178,34 +248,52 @@ async function startCaptureSession(meetingUrl, meetingPlatform, tabId, meetingId
   }
   const data = await resp.json();
   state.activeSessionId = data.session_id;
-  state.activeMeetingId = meetingId || null;
+  state.activeMeetingId = data.meeting_id || meetingId || null;
   state.captureActive = true;
   state.tabId = tabId || null;
   state.recordingStartTime = Date.now();
   state.recentTranscript = [];
   state.lastProcessedResult = null;
+  await chrome.storage.local.set({
+    meetmind_capture: {
+      sessionId: data.session_id,
+      meetingId: state.activeMeetingId,
+      meetingTitle: data.meeting_title || null,
+      recordingStartTime: state.recordingStartTime,
+    },
+  });
 
   // Start real MV3 tab audio capture via offscreen document
-  if (tabId) {
-    await ensureOffscreenDocument();
-    const streamId = await new Promise((resolve, reject) => {
-      chrome.tabCapture.getMediaStreamId({ targetTabId: tabId }, (id) => {
-        if (chrome.runtime.lastError) {
-          reject(new Error(chrome.runtime.lastError.message));
-        } else {
-          resolve(id);
-        }
+  if (tabId && streamId) {
+    try {
+      await ensureOffscreenDocument();
+      const offscreenResp = await chrome.runtime.sendMessage({
+        type: 'OFFSCREEN_START_CAPTURE',
+        streamId,
+        sessionId: data.session_id,
+        wsBaseUrl: WS_BASE_URL,
       });
-    });
-
-    const offscreenResp = await chrome.runtime.sendMessage({
-      type: 'OFFSCREEN_START_CAPTURE',
-      streamId,
-      sessionId: data.session_id,
-      wsBaseUrl: WS_BASE_URL,
-    });
-    if (!offscreenResp?.success) {
-      throw new Error(offscreenResp?.error || 'Failed to start audio capture');
+      if (!offscreenResp?.success) {
+        throw new Error(offscreenResp?.error || 'Failed to start audio capture');
+      }
+    } catch (err) {
+      // Roll back cleanly so no ghost "recording" session remains
+      await closeOffscreenSafely();
+      await fetch(`${BACKEND_URL}/api/v1/live-capture/${data.session_id}/stop`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${state.user.access_token}`,
+        },
+        body: JSON.stringify({ auto_process: false }),
+      }).catch(() => {});
+      state.activeSessionId = null;
+      state.activeMeetingId = null;
+      state.captureActive = false;
+      state.recordingStartTime = null;
+      state.tabId = null;
+      await chrome.storage.local.remove(['meetmind_capture']);
+      throw err;
     }
   }
 
@@ -213,6 +301,15 @@ async function startCaptureSession(meetingUrl, meetingPlatform, tabId, meetingId
 }
 
 async function stopCaptureSession() {
+  // Recover session metadata if MV3 service worker restarted mid-recording
+  if (!state.activeSessionId) {
+    const saved = await chrome.storage.local.get(['meetmind_capture']).catch(() => ({}));
+    if (saved?.meetmind_capture?.sessionId) {
+      state.activeSessionId = saved.meetmind_capture.sessionId;
+      state.activeMeetingId = saved.meetmind_capture.meetingId || null;
+    }
+  }
+
   const sessionId = state.activeSessionId;
   const meetingId = state.activeMeetingId;
   const fallbackText = state.recentTranscript.map((e) => `${e.speaker}: ${e.text}`).join('\n');
@@ -223,6 +320,7 @@ async function stopCaptureSession() {
 
   // Brief pause so final WAV frame lands on backend
   await new Promise((r) => setTimeout(r, 400));
+  await closeOffscreenSafely();
 
   let stopResult = null;
   if (sessionId) {
@@ -253,6 +351,8 @@ async function stopCaptureSession() {
   state.captureActive = false;
   state.recordingStartTime = null;
   state.tabId = null;
+  state.recentTranscript = [];
+  await chrome.storage.local.remove(['meetmind_capture']);
   return stopResult;
 }
 
@@ -340,7 +440,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           const { meetingUrl, platform, tabId, meetingId, title } = message;
           const resolvedTabId = tabId || sender.tab?.id || null;
           const data = await startCaptureSession(meetingUrl, platform, resolvedTabId, meetingId, title);
-          sendResponse({ success: true, sessionId: data.session_id });
+          sendResponse({
+            success: true,
+            sessionId: data.session_id,
+            meetingId: data.meeting_id || null,
+            meetingTitle: data.meeting_title || null,
+          });
           break;
         }
 
@@ -352,6 +457,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
         case 'CAPTURE_STATUS': {
           await loadAuthState();
+          // Restore capture state from storage / offscreen doc if service worker restarted
+          if (!state.captureActive && (await hasOffscreenDocument())) {
+            const offStatus = await chrome.runtime.sendMessage({ type: 'OFFSCREEN_STATUS' }).catch(() => null);
+            const saved = await chrome.storage.local.get(['meetmind_capture']).catch(() => ({}));
+            if (offStatus?.isCapturing) {
+              state.captureActive = true;
+              state.activeSessionId = offStatus.sessionId || saved?.meetmind_capture?.sessionId || null;
+              state.activeMeetingId = saved?.meetmind_capture?.meetingId || null;
+              state.recordingStartTime = saved?.meetmind_capture?.recordingStartTime || Date.now();
+            }
+          }
           sendResponse({
             authenticated: isAuthenticated(),
             captureActive: state.captureActive,

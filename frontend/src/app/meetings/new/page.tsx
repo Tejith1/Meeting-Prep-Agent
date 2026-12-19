@@ -70,6 +70,12 @@ export default function NewMeetingPage() {
         return
       }
       const data = await res.json()
+      const notified = Array.isArray(data.notified_contacts)
+        ? data.notified_contacts.filter((n: any) => n.delivered_in_app || n.email_sent).length
+        : 0
+      if (notified > 0) {
+        alert(`Meeting created! Notified ${notified} selected contact holder(s).`)
+      }
       router.push(`/meetings/${data.id}`)
     } catch {
       alert("Failed to create meeting")

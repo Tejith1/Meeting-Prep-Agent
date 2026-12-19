@@ -7,10 +7,11 @@ from app.api import (
     auth, contacts, meetings, memory, assistant, dashboard,
     processing, decisions, action_items, commitments, followups,
     gap_detector, personalization, agenda, relationship_intelligence,
-    change_detection, weekly_reports, preparation, capture
+    change_detection, weekly_reports, preparation, capture, notifications
 )
 from app.services.stt_service import stt_service, get_transcript_buffer
 from app.services.capture_service import capture_service
+from app.services.notification_hub import notification_hub
 import os
 import asyncio
 import json
@@ -60,8 +61,9 @@ app.include_router(weekly_reports.router)
 # Register routers - Phase 4 (Automatic Meeting Preparation) - NEW INTEGRATION
 app.include_router(preparation.router)
 
-# Register routers - Live Capture (Phase 7)
+# Register routers - Live Capture & Notifications (Phase 7)
 app.include_router(capture.router)
+app.include_router(notifications.router)
 
 # Serve uploaded files
 os.makedirs("uploads", exist_ok=True)
@@ -134,6 +136,8 @@ async def live_capture_websocket(websocket: WebSocket, session_id: str):
                 if result.get("is_final") and result.get("text"):
                     transcript_buffer.add_entry(result.get("speaker", "Speaker 1"), result["text"], True)
                     await capture_service.broadcast(session_id, result)
+                    # Persist live transcript incrementally so website pages show it immediately!
+                    asyncio.create_task(capture.persist_live_transcript(session_id))
         except asyncio.CancelledError:
             pass
         except Exception as e:
@@ -174,6 +178,7 @@ async def live_capture_websocket(websocket: WebSocket, session_id: str):
                         is_final = msg.get("is_final", True)
                         if is_final and text:
                             transcript_buffer.add_entry(speaker, text, True)
+                            asyncio.create_task(capture.persist_live_transcript(session_id))
                         await capture_service.broadcast(session_id, {
                             "type": "transcript",
                             "speaker": speaker,
@@ -194,6 +199,24 @@ async def live_capture_websocket(websocket: WebSocket, session_id: str):
             await asyncio.wait_for(transcription_task, timeout=2.0)
         except Exception:
             transcription_task.cancel()
+
+
+@app.websocket("/ws/notifications/{user_id}")
+async def notifications_websocket(websocket: WebSocket, user_id: str):
+    """Real-time push channel for meeting invites, forwarded contact messages, and assigned tasks."""
+    await websocket.accept()
+    notification_hub.register(user_id, websocket)
+    try:
+        while True:
+            data = await websocket.receive()
+            if data.get("type") == "websocket.disconnect":
+                break
+    except WebSocketDisconnect:
+        pass
+    except Exception as e:
+        logger.debug(f"Notifications WS closed for {user_id}: {e}")
+    finally:
+        notification_hub.unregister(user_id, websocket)
 
 
 @app.get("/api/docs-test")
