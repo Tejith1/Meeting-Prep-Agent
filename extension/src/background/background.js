@@ -99,7 +99,7 @@ async function loginWithCredentials(email, password) {
   let user = { email };
   try {
     user = await verifyBackendToken(token);
-  } catch {}
+  } catch { }
   await saveAuthState({ ...user, access_token: token });
   return state.user;
 }
@@ -128,7 +128,7 @@ async function syncAuthFromOpenTabs() {
         let user = { email: 'user@meetmind.local' };
         try {
           user = await verifyBackendToken(token);
-        } catch {}
+        } catch { }
         await saveAuthState({ ...user, access_token: token });
         return true;
       }
@@ -148,7 +148,7 @@ async function hasOffscreenDocument() {
       });
       return existingContexts.length > 0;
     }
-  } catch {}
+  } catch { }
   return false;
 }
 
@@ -164,11 +164,11 @@ async function ensureOffscreenDocument() {
 async function closeOffscreenSafely() {
   try {
     if (await hasOffscreenDocument()) {
-      await chrome.runtime.sendMessage({ type: 'OFFSCREEN_STOP_CAPTURE' }).catch(() => {});
+      await chrome.runtime.sendMessage({ type: 'OFFSCREEN_STOP_CAPTURE' }).catch(() => { });
       await new Promise((r) => setTimeout(r, 150));
-      await chrome.offscreen.closeDocument().catch(() => {});
+      await chrome.offscreen.closeDocument().catch(() => { });
     }
-  } catch {}
+  } catch { }
 }
 
 async function requestTabStreamId(tabId) {
@@ -286,7 +286,7 @@ async function startCaptureSession(meetingUrl, meetingPlatform, tabId, meetingId
           Authorization: `Bearer ${state.user.access_token}`,
         },
         body: JSON.stringify({ auto_process: false }),
-      }).catch(() => {});
+      }).catch(() => { });
       state.activeSessionId = null;
       state.activeMeetingId = null;
       state.captureActive = false;
@@ -316,7 +316,7 @@ async function stopCaptureSession() {
 
   try {
     await chrome.runtime.sendMessage({ type: 'OFFSCREEN_STOP_CAPTURE' });
-  } catch {}
+  } catch { }
 
   // Brief pause so final WAV frame lands on backend
   await new Promise((r) => setTimeout(r, 400));
@@ -431,7 +431,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             }
           }
           // Forward to popup/sidepanel listeners
-          chrome.runtime.sendMessage({ type: 'TRANSCRIPT_UPDATE', payload }).catch(() => {});
+          chrome.runtime.sendMessage({ type: 'TRANSCRIPT_UPDATE', payload }).catch(() => { });
           sendResponse({ success: true });
           break;
         }

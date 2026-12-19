@@ -30,6 +30,9 @@ from app.services.task_utils import (
     compute_progress_percent,
     is_task_overdue,
     normalize_category,
+    normalize_task_type,
+    build_task_schedule,
+    DEFAULT_MINUTES_BY_TYPE,
 )
 from app.services.notification_hub import notify_task_assigned
 
@@ -62,6 +65,7 @@ async def _enrich_action_items(
             or meta.get("owner_name")
             or (contacts_map.get(contact_id_str) if contact_id_str else None)
         )
+        t_type = meta.get("task_type") or ("assigned" if (owner_id_str or meta.get("owner_name")) else "discussed")
         overdue = is_task_overdue(ai.status, ai.deadline)
         is_carryover = (
             carryover_from_meeting_id is not None and str(ai.meeting_id) != str(carryover_from_meeting_id)
@@ -79,11 +83,14 @@ async def _enrich_action_items(
                 priority=ai.priority,
                 status=ai.status,
                 source_reference=ai.source_reference,
+                task_type=t_type,
                 category=meta.get("category") or "other",
                 owner_name=owner_name,
                 meeting_title=m.title if m else None,
                 meeting_date=m.meeting_date if m else None,
                 source_excerpt=meta.get("excerpt"),
+                estimated_minutes=meta.get("estimated_minutes") or DEFAULT_MINUTES_BY_TYPE.get(t_type, 30),
+                scheduled_date=meta.get("scheduled_date"),
                 progress_percent=compute_progress_percent(ai.status),
                 is_overdue=overdue,
                 is_carryover=is_carryover,
@@ -94,17 +101,36 @@ async def _enrich_action_items(
     return enriched
 
 
+@router.get("/schedule")
+async def get_task_schedule(
+    meeting_id: Optional[UUID] = Query(None),
+    owner_id: Optional[UUID] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Return a prioritized chronological 'What To Do' schedule covering assigned tasks, discussed tasks, and milestones."""
+    stmt = select(ActionItem).where(ActionItem.user_id == current_user.id)
+    if meeting_id:
+        stmt = stmt.where(ActionItem.meeting_id == meeting_id)
+    if owner_id:
+        stmt = stmt.where(ActionItem.owner_id == owner_id)
+    result = await db.execute(stmt)
+    enriched = await _enrich_action_items(db, current_user.id, result.scalars().all())
+    return build_task_schedule(enriched)
+
+
 @router.get("", response_model=List[ActionItemResponse])
 async def list_all_action_items(
     status: Optional[str] = Query(None),
     category: Optional[str] = Query(None),
+    task_type: Optional[str] = Query(None),
     owner_id: Optional[UUID] = Query(None),
     meeting_id: Optional[UUID] = Query(None),
     search: Optional[str] = Query(None),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """List all action items/tasks for the current user across all meetings."""
+    """List all action items/tasks/milestones for the current user across all meetings."""
     stmt = select(ActionItem).where(ActionItem.user_id == current_user.id)
     if meeting_id:
         stmt = stmt.where(ActionItem.meeting_id == meeting_id)
@@ -120,6 +146,9 @@ async def list_all_action_items(
 
     if status == "overdue":
         enriched = [e for e in enriched if e.is_overdue]
+    if task_type:
+        tt_norm = normalize_task_type(task_type)
+        enriched = [e for e in enriched if e.task_type == tt_norm]
     if category:
         cat_norm = normalize_category(category)
         enriched = [e for e in enriched if (e.category or "other") == cat_norm]
@@ -131,6 +160,7 @@ async def list_all_action_items(
             or q in (e.owner_name or "").lower()
             or q in (e.meeting_title or "").lower()
             or q in (e.category or "").lower()
+            or q in (e.task_type or "").lower()
         ]
     return enriched
 
@@ -236,10 +266,14 @@ async def create_action_item(
             owner_name = contact.full_name
             owner_contact = contact
 
+    t_type = normalize_task_type(action_item.task_type, has_owner=bool(owner_name or action_item.owner_id))
     src_ref = encode_task_meta(
         category=action_item.category or "other",
         excerpt=action_item.source_reference,
         owner_name=owner_name,
+        task_type=t_type,
+        estimated_minutes=action_item.estimated_minutes or DEFAULT_MINUTES_BY_TYPE.get(t_type, 30),
+        scheduled_date=action_item.scheduled_date,
     )
 
     ai = ActionItem(
@@ -332,6 +366,12 @@ async def update_action_item(
         ai.priority = update.priority
     if update.status is not None:
         ai.status = update.status
+    if update.task_type is not None:
+        meta["task_type"] = normalize_task_type(update.task_type, has_owner=bool(ai.owner_id))
+    if update.estimated_minutes is not None:
+        meta["estimated_minutes"] = update.estimated_minutes
+    if "scheduled_date" in fields_set:
+        meta["scheduled_date"] = update.scheduled_date
     if update.category is not None:
         meta["category"] = normalize_category(update.category)
     if update.source_excerpt is not None:
@@ -344,6 +384,9 @@ async def update_action_item(
         excerpt=meta.get("excerpt"),
         progress_note=meta.get("progress_note"),
         owner_name=meta.get("owner_name"),
+        task_type=meta.get("task_type") or ("assigned" if ai.owner_id else "discussed"),
+        estimated_minutes=meta.get("estimated_minutes"),
+        scheduled_date=meta.get("scheduled_date"),
     )
     ai.updated_at = datetime.utcnow()
     await db.commit()

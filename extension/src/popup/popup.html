@@ -165,6 +165,15 @@
     </select>
 
     <div id="liveTranscriptBox" class="transcript-box"></div>
+    <div id="audioMeterRow" style="display: none; margin: 6px 0; font-size: 11px; color: #94a3b8;">
+      <div style="display: flex; justify-content: space-between; margin-bottom: 3px;">
+        <span id="audioLevelLabel">Listening...</span>
+        <span id="chunksSentLabel">0 chunks</span>
+      </div>
+      <div style="height: 4px; width: 100%; background: #1e293b; border-radius: 999px; overflow: hidden;">
+        <div id="audioMeterBar" style="height: 100%; width: 0%; background: #10b981; transition: width 0.2s;"></div>
+      </div>
+    </div>
 
     <button class="btn btn-primary" id="connectBtn">Start Recording Tab Audio</button>
     <button class="btn btn-secondary" id="disconnectBtn" disabled>Stop &amp; Classify Tasks</button>

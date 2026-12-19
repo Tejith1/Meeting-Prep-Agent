@@ -1,3 +1,9 @@
+export const TASK_TYPES = [
+  "assigned",
+  "discussed",
+  "milestone",
+] as const
+
 export const TASK_CATEGORIES = [
   "engineering",
   "follow_up",
@@ -19,6 +25,29 @@ export const TASK_STATUSES = [
   "completed",
   "cancelled",
 ] as const
+
+export function taskTypeMeta(taskType?: string) {
+  switch ((taskType || "assigned").toLowerCase()) {
+    case "milestone":
+      return {
+        label: "Milestone",
+        badgeClass: "bg-fuchsia-900/40 text-fuchsia-300 border-fuchsia-600/50",
+        accent: "border-fuchsia-700/60",
+      }
+    case "discussed":
+      return {
+        label: "Discussed Task",
+        badgeClass: "bg-sky-900/40 text-sky-300 border-sky-600/50",
+        accent: "border-sky-700/60",
+      }
+    default:
+      return {
+        label: "Assigned Task",
+        badgeClass: "bg-emerald-900/40 text-emerald-300 border-emerald-600/50",
+        accent: "border-emerald-700/60",
+      }
+  }
+}
 
 export function categoryBadgeClass(cat?: string) {
   switch (cat) {

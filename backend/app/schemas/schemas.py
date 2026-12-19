@@ -320,7 +320,10 @@ class ActionItemCreate(BaseModel):
     deadline: Optional[datetime] = None
     priority: int = Field(3, ge=1, le=5)
     status: str = "pending"
+    task_type: Optional[str] = "assigned"  # assigned | discussed | milestone
     category: Optional[str] = "other"
+    estimated_minutes: Optional[int] = Field(None, ge=5, le=480)
+    scheduled_date: Optional[str] = None
     source_reference: Optional[str] = None
 
 
@@ -336,11 +339,14 @@ class ActionItemResponse(BaseModel):
     priority: int
     status: str
     source_reference: Optional[str] = None
+    task_type: str = "assigned"
     category: Optional[str] = None
     owner_name: Optional[str] = None
     meeting_title: Optional[str] = None
     meeting_date: Optional[datetime] = None
     source_excerpt: Optional[str] = None
+    estimated_minutes: Optional[int] = None
+    scheduled_date: Optional[str] = None
     progress_percent: int = 0
     is_overdue: bool = False
     is_carryover: bool = False
@@ -358,7 +364,10 @@ class ActionItemUpdate(BaseModel):
     deadline: Optional[datetime] = None
     priority: Optional[int] = Field(None, ge=1, le=5)
     status: Optional[str] = None
+    task_type: Optional[str] = None
     category: Optional[str] = None
+    estimated_minutes: Optional[int] = Field(None, ge=5, le=480)
+    scheduled_date: Optional[str] = None
     source_excerpt: Optional[str] = None
     progress_note: Optional[str] = None
 

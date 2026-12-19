@@ -96,8 +96,8 @@ export const api = {
   reviewDecision: (decisionId: string, data: any) =>
     request(`/api/decisions/${decisionId}/review`, { method: 'POST', body: JSON.stringify(data) }),
 
-  // Action Items / Classified Tasks
-  getAllActionItems: (params?: { status?: string; category?: string; owner_id?: string; meeting_id?: string; search?: string }) => {
+  // Action Items / Classified Tasks / Schedule
+  getAllActionItems: (params?: { status?: string; category?: string; task_type?: string; owner_id?: string; meeting_id?: string; search?: string }) => {
     const clean: Record<string, string> = {}
     if (params) {
       Object.entries(params).forEach(([k, v]) => {
@@ -106,6 +106,13 @@ export const api = {
     }
     const qs = new URLSearchParams(clean).toString()
     return request(`/api/action-items${qs ? `?${qs}` : ''}`)
+  },
+  getTaskSchedule: (meetingId?: string, ownerId?: string) => {
+    const clean: Record<string, string> = {}
+    if (meetingId) clean.meeting_id = meetingId
+    if (ownerId) clean.owner_id = ownerId
+    const qs = new URLSearchParams(clean).toString()
+    return request(`/api/action-items/schedule${qs ? `?${qs}` : ''}`)
   },
   getCarryoverTasks: (meetingId: string) =>
     request(`/api/action-items/carryover/${meetingId}`),

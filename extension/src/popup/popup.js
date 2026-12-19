@@ -22,6 +22,10 @@ document.addEventListener('DOMContentLoaded', () => {
   const recordingTimerEl = document.getElementById('recordingTimer');
   const timerSection = document.getElementById('timerSection');
   const liveTranscriptBox = document.getElementById('liveTranscriptBox');
+  const audioMeterRow = document.getElementById('audioMeterRow');
+  const audioLevelLabel = document.getElementById('audioLevelLabel');
+  const chunksSentLabel = document.getElementById('chunksSentLabel');
+  const audioMeterBar = document.getElementById('audioMeterBar');
 
   let activeTabId = null;
   let recordingStartTime = null;
@@ -166,6 +170,16 @@ document.addEventListener('DOMContentLoaded', () => {
     currentSessionId = null;
   }
 
+  function updateAudioMeter(rms, chunksSent) {
+    if (!audioMeterRow) return;
+    audioMeterRow.style.display = 'block';
+    const pct = Math.min(100, Math.round(Math.sqrt(Math.max(0, rms || 0)) * 320));
+    audioMeterBar.style.width = `${pct}%`;
+    audioMeterBar.style.background = pct > 5 ? '#10b981' : '#f59e0b';
+    audioLevelLabel.textContent = pct > 5 ? 'Audio detected' : 'Listening (whisper-ready)...';
+    chunksSentLabel.textContent = `${chunksSent || 0} chunks`;
+  }
+
   async function loadCaptureState() {
     try {
       const response = await chrome.runtime.sendMessage({ type: 'CAPTURE_STATUS' });
@@ -177,11 +191,13 @@ document.addEventListener('DOMContentLoaded', () => {
         startRecordingTimer();
         connectBtn.disabled = true;
         disconnectBtn.disabled = false;
+        updateAudioMeter(response.audioRms, response.chunksSent);
         renderTranscript(response.recentTranscript || []);
         startTranscriptPolling(response.sessionId);
       } else {
         captureStatusEl.textContent = 'Not recording';
         timerSection.style.display = 'none';
+        if (audioMeterRow) audioMeterRow.style.display = 'none';
         stopRecordingTimer();
         stopTranscriptPolling();
         connectBtn.disabled = false;
@@ -310,6 +326,9 @@ document.addEventListener('DOMContentLoaded', () => {
   chrome.runtime.onMessage.addListener((message) => {
     if (message.type === 'CAPTURE_STARTED' || message.type === 'CAPTURE_STOPPED') {
       refreshUI();
+    }
+    if (message.type === 'AUDIO_STATS_UPDATE') {
+      updateAudioMeter(message.rms, message.chunksSent);
     }
     if (message.type === 'TRANSCRIPT_UPDATE' && message.payload?.type === 'transcript' && message.payload.text) {
       // Append directly without resetting timer or polling intervals

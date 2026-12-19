@@ -178,7 +178,7 @@ async function startCapture({ streamId, sessionId, wsBaseUrl }) {
 
   audioContext = new AudioContext();
   if (audioContext.state === 'suspended') {
-    try { await audioContext.resume(); } catch {}
+    try { await audioContext.resume(); } catch { }
   }
 
   const tabSource = audioContext.createMediaStreamSource(tabStream);
@@ -229,8 +229,8 @@ async function startCapture({ streamId, sessionId, wsBaseUrl }) {
   ws.onmessage = (event) => {
     try {
       const msg = JSON.parse(event.data);
-      chrome.runtime.sendMessage({ type: 'LIVE_TRANSCRIPT_EVENT', payload: msg }).catch(() => {});
-    } catch {}
+      chrome.runtime.sendMessage({ type: 'LIVE_TRANSCRIPT_EVENT', payload: msg }).catch(() => { });
+    } catch { }
   };
   ws.onerror = (err) => {
     console.error('Offscreen WebSocket error:', err);
@@ -248,7 +248,7 @@ async function startCapture({ streamId, sessionId, wsBaseUrl }) {
   };
 
   isCapturing = true;
-  chrome.runtime.sendMessage({ type: 'CAPTURE_STARTED', sessionId }).catch(() => {});
+  chrome.runtime.sendMessage({ type: 'CAPTURE_STARTED', sessionId }).catch(() => { });
 }
 
 async function stopCapture() {
@@ -257,10 +257,10 @@ async function stopCapture() {
 
   try {
     flushSamples();
-  } catch {}
+  } catch { }
 
   if (processorNode) {
-    try { processorNode.disconnect(); } catch {}
+    try { processorNode.disconnect(); } catch { }
     processorNode = null;
   }
   if (tabStream) {
@@ -272,18 +272,18 @@ async function stopCapture() {
     micStream = null;
   }
   if (audioContext) {
-    try { await audioContext.close(); } catch {}
+    try { await audioContext.close(); } catch { }
     audioContext = null;
   }
   if (ws) {
-    try { ws.close(); } catch {}
+    try { ws.close(); } catch { }
     ws = null;
   }
   currentSessionId = null;
   sampleBuffer = [];
   bufferedLength = 0;
   overlapTail = new Float32Array(0);
-  chrome.runtime.sendMessage({ type: 'CAPTURE_STOPPED' }).catch(() => {});
+  chrome.runtime.sendMessage({ type: 'CAPTURE_STOPPED' }).catch(() => { });
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {

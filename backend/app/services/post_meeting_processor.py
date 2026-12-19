@@ -29,7 +29,12 @@ from app.services.transcript_processor import transcript_processor
 from app.services.gemini_service import gemini_service
 from app.services.memory_service import MemoryService
 from app.services.retrieval_service import RetrievalService
-from app.services.task_utils import encode_task_meta, normalize_category
+from app.services.task_utils import (
+    encode_task_meta,
+    normalize_category,
+    normalize_task_type,
+    DEFAULT_MINUTES_BY_TYPE,
+)
 from app.services.notification_hub import notify_task_assigned
 from app.core.config import settings
 import logging
@@ -148,13 +153,20 @@ class PostMeetingProcessor:
                 "identified": [p["contact_name"] for p in participants if p.get("contact_name")],
             }
 
-            # Stage 3: Meeting Analysis (Structured Extraction & Task Classification)
+            # Stage 3: Meeting Analysis (Structured Extraction & 3-Way Task Classification)
             analysis = await self._analyze_meeting(meeting, transcript, participants)
             results["stages"]["analysis"] = {
                 "overview": analysis.get("overview", ""),
                 "topics_count": len(analysis.get("topics", [])),
                 "decisions_found": len(analysis.get("decisions", [])),
-                "action_items_found": len(analysis.get("action_items", [])),
+                "action_items_found": (
+                    len(analysis.get("action_items", []))
+                    + len(analysis.get("discussed_tasks", []))
+                    + len(analysis.get("milestones", []))
+                ),
+                "assigned_tasks_found": len(analysis.get("action_items", [])),
+                "discussed_tasks_found": len(analysis.get("discussed_tasks", [])),
+                "milestones_found": len(analysis.get("milestones", [])),
                 "commitments_found": len(analysis.get("commitments", [])),
                 **({"error": analysis["error"]} if analysis.get("error") else {}),
             }
@@ -174,20 +186,17 @@ class PostMeetingProcessor:
                 "updated": sum(1 for c in commitments if c.get("is_updated")),
             }
 
-            # Stage 6: Action Item Classification & Assignment
-            action_items = await self._extract_action_items(meeting, job.user_id, analysis, commitments, participants)
-            categories: Dict[str, int] = {}
-            assigned_count = 0
-            for ai in action_items:
-                if ai.owner_id:
-                    assigned_count += 1
-            for ai_data in analysis.get("action_items", []):
-                cat = normalize_category(ai_data.get("category"))
-                categories[cat] = categories.get(cat, 0) + 1
+            # Stage 6: Action Item Classification (Assigned Tasks, Discussed Tasks, Milestones) & Assignment
+            action_items, item_breakdown = await self._extract_action_items(
+                meeting, job.user_id, analysis, commitments, participants
+            )
             results["stages"]["action_items"] = {
                 "count": len(action_items),
-                "assigned": assigned_count,
-                "categories": categories,
+                "assigned": sum(1 for ai in action_items if ai.owner_id),
+                "assigned_tasks": item_breakdown["assigned"],
+                "discussed_tasks": item_breakdown["discussed"],
+                "milestones": item_breakdown["milestone"],
+                "categories": item_breakdown["categories"],
                 "ids": [str(ai.id) for ai in action_items],
             }
 
@@ -305,7 +314,11 @@ class PostMeetingProcessor:
             contact_names = [p["contact_name"] for p in participants if p.get("contact_name")]
         known_contacts_str = ", ".join(contact_names) if contact_names else "None specified"
 
-        prompt = f"""You are an expert meeting intelligence analyst and task classifier. Analyze the following meeting/call transcript and extract structured information.
+        prompt = f"""You are an expert meeting intelligence analyst, task classifier, and schedule planner.
+Analyze the following meeting/call transcript (even if it comes from live speech recognition with minor transcription errors) and classify ALL actionable items into THREE explicit buckets:
+1. "action_items" (assigned tasks): tasks explicitly assigned to or committed by a person.
+2. "discussed_tasks": tasks, ideas, follow-ups, or work items that were talked about or needed, even if no owner was finalized yet.
+3. "milestones": key deliverables, deadlines, demos, launches, releases, checkpoints, or major project goals.
 
 MEETING TITLE: {meeting.title}
 MEETING DATE: {meeting.meeting_date.isoformat() if meeting.meeting_date else 'unknown'}
@@ -326,12 +339,40 @@ Return ONLY valid JSON with this exact structure:
   ],
   "action_items": [
     {{
-      "description": "Clear, actionable task description",
+      "description": "Clear, actionable assigned task",
+      "task_type": "assigned",
       "category": "engineering|follow_up|client_comms|research|review|design|scheduling|documentation|decision_needed|other",
-      "owner": "Exact person name responsible (or null if unassigned)",
+      "owner": "Exact person name responsible (or null if unclear)",
       "deadline": "YYYY-MM-DD or null (resolve relative dates against MEETING DATE)",
-      "priority": 3,
+      "priority": 2,
+      "estimated_minutes": 45,
       "confidence": 0.9,
+      "source_excerpt": "Short verbatim quote from transcript"
+    }}
+  ],
+  "discussed_tasks": [
+    {{
+      "description": "Task or next step discussed during the meeting",
+      "task_type": "discussed",
+      "category": "engineering|follow_up|client_comms|research|review|design|scheduling|documentation|decision_needed|other",
+      "owner": "Person mentioned (or null)",
+      "deadline": "YYYY-MM-DD or null",
+      "priority": 3,
+      "estimated_minutes": 30,
+      "confidence": 0.75,
+      "source_excerpt": "Short verbatim quote from transcript"
+    }}
+  ],
+  "milestones": [
+    {{
+      "description": "Major deliverable, launch, demo, checkpoint, or goal",
+      "task_type": "milestone",
+      "category": "engineering|follow_up|client_comms|research|review|design|scheduling|documentation|decision_needed|other",
+      "owner": "Lead person responsible (or null)",
+      "deadline": "YYYY-MM-DD or null",
+      "priority": 1,
+      "estimated_minutes": 60,
+      "confidence": 0.85,
       "source_excerpt": "Short verbatim quote from transcript"
     }}
   ],
@@ -352,31 +393,85 @@ Return ONLY valid JSON with this exact structure:
 }}
 
 RULES:
-- Never invent information not present in the transcript
-- Classify EVERY action_item into the single best category from the enum above
+- Capture EVERY assigned task, discussed task, and milestone present in the transcript
+- If a transcript is short or imperfect, still extract any plausible discussed task or milestone clearly grounded in the text
+- Never invent people or fake facts not present in the transcript
+- Resolve relative dates ("today", "tomorrow", "friday", "next week", "end of day") relative to MEETING DATE
 - Priority: 1 = critical/urgent, 2 = high, 3 = medium, 4 = low, 5 = nice-to-have
-- Match owner names to KNOWN PARTICIPANTS whenever a person is mentioned
-- Distinguish decisions from suggestions - only record confirmed decisions
-- Distinguish intentions from confirmed commitments
-- Keep ambiguous owners as null until verified
-- Return empty arrays when information is unavailable
-- Be specific and grounded in the transcript text"""
+- Match owner names to KNOWN PARTICIPANTS whenever possible
+- Return empty arrays when truly nothing matches"""
 
         try:
-            return await gemini_service.generate_json(prompt, temperature=0.2)
+            data = await gemini_service.generate_json(prompt, temperature=0.2)
+            # Ensure all 3 keys exist
+            data.setdefault("action_items", [])
+            data.setdefault("discussed_tasks", [])
+            data.setdefault("milestones", [])
+            return data
         except Exception as e:
-            logger.error(f"Meeting analysis failed: {e}")
-            return {
-                "overview": "",
-                "topics": [],
-                "decisions": [],
-                "action_items": [],
-                "commitments": [],
-                "unresolved_questions": [],
-                "risks": [],
-                "next_steps": [],
-                "error": str(e),
-            }
+            logger.error(f"Meeting analysis failed, using heuristic fallback: {e}")
+            return self._heuristic_classify_transcript(transcript.raw_text, str(e))
+
+    def _heuristic_classify_transcript(self, raw_text: str, error_msg: str = "") -> Dict[str, Any]:
+        """Deterministic fallback classifier so assigned, discussed, and milestone items are still extracted if AI fails."""
+        import re
+        assigned: List[Dict[str, Any]] = []
+        discussed: List[Dict[str, Any]] = []
+        milestones: List[Dict[str, Any]] = []
+
+        for raw_line in (raw_text or "").splitlines():
+            line = raw_line.strip()
+            if len(line) < 8:
+                continue
+            low = line.lower()
+            clean = re.sub(r"^speaker\s*\d+\s*:\s*", "", line, flags=re.I).strip()
+            if any(k in low for k in ("milestone", "launch", "release", "demo", "deadline", "deliverable", "go live", "ship by", "phase ")):
+                milestones.append({
+                    "description": clean[:200],
+                    "task_type": "milestone",
+                    "category": "engineering" if any(w in low for w in ("ship", "release", "deploy", "build", "api")) else "scheduling",
+                    "owner": None,
+                    "deadline": None,
+                    "priority": 1,
+                    "estimated_minutes": 60,
+                    "source_excerpt": clean[:160],
+                })
+            elif any(k in low for k in ("i will ", "i'll ", "assign ", "take care of", "responsible for", "will handle", "will send", "will update", "will do")):
+                assigned.append({
+                    "description": clean[:200],
+                    "task_type": "assigned",
+                    "category": "follow_up",
+                    "owner": None,
+                    "deadline": None,
+                    "priority": 2,
+                    "estimated_minutes": 45,
+                    "source_excerpt": clean[:160],
+                })
+            elif any(k in low for k in ("need to", "should ", "we could", "let's ", "todo", "to-do", "task", "follow up", "check ", "review ", "update ")):
+                discussed.append({
+                    "description": clean[:200],
+                    "task_type": "discussed",
+                    "category": "follow_up",
+                    "owner": None,
+                    "deadline": None,
+                    "priority": 3,
+                    "estimated_minutes": 30,
+                    "source_excerpt": clean[:160],
+                })
+
+        return {
+            "overview": "Extracted via fallback classifier.",
+            "topics": [],
+            "decisions": [],
+            "action_items": assigned,
+            "discussed_tasks": discussed,
+            "milestones": milestones,
+            "commitments": [],
+            "unresolved_questions": [],
+            "risks": [],
+            "next_steps": [],
+            "error": error_msg,
+        }
 
     async def _extract_decisions(
         self, meeting: Meeting, user_id: uuid.UUID, analysis: Dict[str, Any]
@@ -523,11 +618,10 @@ RULES:
         analysis: Dict[str, Any],
         commitments: List[Dict[str, Any]],
         participants: Optional[List[Dict[str, Any]]] = None,
-    ) -> List:
-        """Extract, classify, and assign action items from analysis."""
+    ) -> Tuple[List, Dict[str, Any]]:
+        """Extract, classify (assigned / discussed / milestone), and assign action items from analysis."""
         from app.models.models import ActionItem
 
-        # Load all user contacts for fuzzy owner matching
         all_contacts_res = await self.db.execute(
             select(Contact).where(Contact.user_id == user_id)
         )
@@ -549,11 +643,31 @@ RULES:
         if participants and len(participants) == 1 and participants[0].get("contact_id"):
             default_contact_id = participants[0]["contact_id"]
 
+        combined: List[Tuple[Dict[str, Any], str]] = []
+        for ai in analysis.get("action_items", []) or []:
+            combined.append((ai, "assigned"))
+        for dt in analysis.get("discussed_tasks", []) or []:
+            combined.append((dt, "discussed"))
+        for ms in analysis.get("milestones", []) or []:
+            combined.append((ms, "milestone"))
+
         action_items = []
-        for ai in analysis.get("action_items", []):
+        breakdown: Dict[str, Any] = {
+            "assigned": 0,
+            "discussed": 0,
+            "milestone": 0,
+            "categories": {},
+        }
+        seen_descriptions = set()
+
+        for ai, default_type in combined:
             description = (ai.get("description") or "").strip()
             if not description:
                 continue
+            desc_key = description.lower()
+            if desc_key in seen_descriptions:
+                continue
+            seen_descriptions.add(desc_key)
 
             existing = await self.db.execute(
                 select(ActionItem).where(
@@ -571,21 +685,29 @@ RULES:
             owner_id = matched_contact.id if matched_contact else None
             contact_id = owner_id or (uuid.UUID(default_contact_id) if default_contact_id else None)
 
+            t_type = normalize_task_type(ai.get("task_type") or default_type, has_owner=bool(owner_id or owner_name))
+            cat = normalize_category(ai.get("category"))
+            est_min = ai.get("estimated_minutes") or DEFAULT_MINUTES_BY_TYPE.get(t_type, 30)
+            deadline = self._parse_deadline(ai.get("deadline"))
+
             commitment_id = None
             for c in commitments:
-                if c["description"].lower() == description.lower():
+                if c["description"].lower() == desc_key:
                     commitment_id = c.get("commitment_id")
                     break
 
             try:
-                priority = max(1, min(5, int(ai.get("priority", 3))))
+                priority = max(1, min(5, int(ai.get("priority", 1 if t_type == "milestone" else (2 if t_type == "assigned" else 3)))))
             except (TypeError, ValueError):
                 priority = 3
 
             meta = encode_task_meta(
-                category=ai.get("category"),
+                category=cat,
                 excerpt=ai.get("source_excerpt"),
                 owner_name=(matched_contact.full_name if matched_contact else owner_name),
+                task_type=t_type,
+                estimated_minutes=est_min,
+                scheduled_date=deadline.date().isoformat() if deadline else None,
             )
 
             action_item = ActionItem(
@@ -596,13 +718,16 @@ RULES:
                 commitment_id=uuid.UUID(commitment_id) if commitment_id else None,
                 description=description,
                 owner_id=owner_id,
-                deadline=self._parse_deadline(ai.get("deadline")),
+                deadline=deadline,
                 priority=priority,
                 status="pending",
                 source_reference=meta,
             )
             self.db.add(action_item)
             action_items.append(action_item)
+            breakdown[t_type] = breakdown.get(t_type, 0) + 1
+            breakdown["categories"][cat] = breakdown["categories"].get(cat, 0) + 1
+
             if matched_contact:
                 try:
                     await notify_task_assigned(
@@ -611,14 +736,14 @@ RULES:
                         meeting=meeting,
                         assigner_user_id=str(user_id),
                         contact=matched_contact,
-                        category=ai.get("category"),
+                        category=cat,
                         deadline=action_item.deadline,
                     )
                 except Exception as n_err:
                     logger.warning(f"Task notification failed: {n_err}")
 
         await self.db.flush()
-        return action_items
+        return action_items, breakdown
 
     async def _compare_with_history(
         self, meeting: Meeting, user_id: uuid.UUID, commitments: List[Dict[str, Any]]

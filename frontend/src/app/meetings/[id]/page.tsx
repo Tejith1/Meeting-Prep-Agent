@@ -26,7 +26,7 @@ import Link from "next/link"
 import { api } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/context/auth-context"
-import { categoryBadgeClass } from "@/lib/task-utils"
+import { categoryBadgeClass, taskTypeMeta, TASK_TYPES } from "@/lib/task-utils"
 
 const STATUSES = ["pending", "in_progress", "blocked", "review", "completed", "cancelled"]
 const CATEGORIES = [
@@ -92,9 +92,11 @@ export default function MeetingDetailPage() {
   // Manual add task
   const [showAddTask, setShowAddTask] = useState(false)
   const [newTaskDesc, setNewTaskDesc] = useState("")
+  const [newTaskType, setNewTaskType] = useState("assigned")
   const [newTaskCategory, setNewTaskCategory] = useState("follow_up")
   const [newTaskOwner, setNewTaskOwner] = useState("")
   const [newTaskDeadline, setNewTaskDeadline] = useState("")
+  const [taskTypeTab, setTaskTypeTab] = useState<"all" | "assigned" | "discussed" | "milestone">("all")
 
   useEffect(() => {
     if (!authLoading && !isLoggedIn) {
@@ -378,10 +380,11 @@ export default function MeetingDetailPage() {
       const res = await api.createActionItem({
         meeting_id: id,
         description: newTaskDesc.trim(),
+        task_type: newTaskType,
         category: newTaskCategory,
         owner_id: newTaskOwner || null,
         deadline: newTaskDeadline ? new Date(newTaskDeadline).toISOString() : null,
-        priority: 3,
+        priority: newTaskType === "milestone" ? 1 : 3,
         status: "pending",
       })
       if (res.ok) {
@@ -714,7 +717,10 @@ export default function MeetingDetailPage() {
                     {label}
                   </div>
                   {stage?.count !== undefined && <div>Count: {stage.count}</div>}
-                  {stage?.assigned !== undefined && <div>Assigned: {stage.assigned}</div>}
+                  {stage?.assigned_tasks !== undefined && <div>Assigned Tasks: {stage.assigned_tasks}</div>}
+                  {stage?.discussed_tasks !== undefined && <div>Discussed Tasks: {stage.discussed_tasks}</div>}
+                  {stage?.milestones !== undefined && <div>Milestones: {stage.milestones}</div>}
+                  {stage?.assigned !== undefined && stage?.assigned_tasks === undefined && <div>Assigned: {stage.assigned}</div>}
                   {stage?.categories && Object.keys(stage.categories).length > 0 && (
                     <div className="text-[11px] text-navy-300 mt-1">
                       {Object.entries(stage.categories).map(([c, n]) => `${c.replace("_", " ")}: ${String(n)}`).join(", ")}
@@ -733,20 +739,42 @@ export default function MeetingDetailPage() {
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
             <h2 className="text-lg font-bold text-navy-50 flex items-center gap-2">
-              <ListTodo className="w-5 h-5 text-orange-400" /> Classified Tasks &amp; Action Items ({tasks.length})
+              <ListTodo className="w-5 h-5 text-orange-400" /> Classified Tasks &amp; Milestones ({tasks.length})
             </h2>
             <p className="text-xs text-navy-400 mt-0.5">
-              {completedCount}/{tasks.length} completed · Overall progress {taskProgress}% · Open tasks appear automatically in the next meeting
+              {completedCount}/{tasks.length} completed · Progress {taskProgress}% · Open items carry into the next meeting &amp; schedule
             </p>
           </div>
           <div className="flex gap-2">
             <Button size="sm" variant="outline" onClick={() => setShowAddTask(!showAddTask)}>
-              <Plus className="mr-1 w-3.5 h-3.5" /> Add Task
+              <Plus className="mr-1 w-3.5 h-3.5" /> Add Item
             </Button>
-            <Button asChild size="sm" variant="outline">
-              <Link href="/tasks">View All Tasks</Link>
+            <Button asChild size="sm" className="bg-accent-600 hover:bg-accent-700 text-white">
+              <Link href="/tasks">View What-To-Do Schedule</Link>
             </Button>
           </div>
+        </div>
+
+        {/* Type filter tabs */}
+        <div className="flex flex-wrap gap-2 mb-4">
+          {([
+            ["all", `All (${tasks.length})`],
+            ["assigned", `Assigned Tasks (${tasks.filter((t) => (t.task_type || "assigned") === "assigned").length})`],
+            ["discussed", `Discussed Tasks (${tasks.filter((t) => t.task_type === "discussed").length})`],
+            ["milestone", `Milestones (${tasks.filter((t) => t.task_type === "milestone").length})`],
+          ] as const).map(([key, label]) => (
+            <button
+              key={key}
+              onClick={() => setTaskTypeTab(key)}
+              className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors ${
+                taskTypeTab === key
+                  ? "bg-accent-600 border-accent-500 text-white"
+                  : "bg-navy-900 border-navy-700 text-navy-300 hover:text-white"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
 
         {tasks.length > 0 && (
@@ -764,11 +792,20 @@ export default function MeetingDetailPage() {
               type="text"
               value={newTaskDesc}
               onChange={(e) => setNewTaskDesc(e.target.value)}
-              placeholder="Task description..."
+              placeholder="Task or milestone description..."
               required
               className="w-full px-3 py-2 rounded-md border border-navy-700 bg-navy-950 text-navy-100 text-sm"
             />
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
+              <select
+                value={newTaskType}
+                onChange={(e) => setNewTaskType(e.target.value)}
+                className="px-3 py-2 rounded-md border border-navy-700 bg-navy-950 text-navy-200 text-xs"
+              >
+                <option value="assigned">Assigned Task</option>
+                <option value="discussed">Discussed Task</option>
+                <option value="milestone">Milestone</option>
+              </select>
               <select
                 value={newTaskCategory}
                 onChange={(e) => setNewTaskCategory(e.target.value)}
@@ -797,25 +834,27 @@ export default function MeetingDetailPage() {
             </div>
             <div className="flex justify-end gap-2">
               <Button type="button" size="sm" variant="outline" onClick={() => setShowAddTask(false)}>Cancel</Button>
-              <Button type="submit" size="sm" className="bg-accent-600 hover:bg-accent-700 text-white">Save Task</Button>
+              <Button type="submit" size="sm" className="bg-accent-600 hover:bg-accent-700 text-white">Save Item</Button>
             </div>
           </form>
         )}
 
         {tasks.length === 0 ? (
           <div className="text-center py-8 text-navy-500 text-sm">
-            No tasks extracted yet. Upload, paste, or record a transcript above to classify tasks automatically.
+            No items extracted yet. Upload, paste, or record a transcript above to classify assigned tasks, discussed tasks, and milestones automatically.
           </div>
         ) : (
           <div className="space-y-2.5">
-            {tasks.map((t) => (
-              <TaskRow
-                key={t.id}
-                task={t}
-                contacts={contacts}
-                onUpdate={(patch) => handleUpdateTask(t.id, patch, false)}
-              />
-            ))}
+            {tasks
+              .filter((t) => taskTypeTab === "all" || (t.task_type || "assigned") === taskTypeTab)
+              .map((t) => (
+                <TaskRow
+                  key={t.id}
+                  task={t}
+                  contacts={contacts}
+                  onUpdate={(patch) => handleUpdateTask(t.id, patch, false)}
+                />
+              ))}
           </div>
         )}
       </section>
@@ -905,6 +944,7 @@ function TaskRow({
   onUpdate: (patch: any) => void
   showSourceMeeting?: boolean
 }) {
+  const tm = taskTypeMeta(task.task_type)
   return (
     <div
       className={`p-3.5 rounded-lg border transition-colors ${
@@ -918,12 +958,18 @@ function TaskRow({
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="flex-1 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
+            <span className={`px-2 py-0.5 rounded border text-[11px] font-semibold ${tm.badgeClass}`}>
+              {tm.label}
+            </span>
             <span className={`px-2 py-0.5 rounded border text-[11px] font-medium capitalize ${categoryBadgeClass(task.category)}`}>
               {(task.category || "other").replace("_", " ")}
             </span>
             <span className="px-2 py-0.5 rounded bg-navy-800 text-navy-300 text-[11px]">
               P{task.priority}
             </span>
+            {task.estimated_minutes && (
+              <span className="text-[11px] text-navy-400">~{task.estimated_minutes}m</span>
+            )}
             {task.is_overdue && (
               <span className="px-2 py-0.5 rounded bg-red-900/40 text-red-300 text-[11px] flex items-center gap-1">
                 <AlertTriangle className="w-3 h-3" /> Overdue
@@ -951,6 +997,18 @@ function TaskRow({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <select
+            value={task.task_type || "assigned"}
+            onChange={(e) => onUpdate({ task_type: e.target.value })}
+            className="px-2 py-1 rounded-md border border-navy-700 bg-navy-950 text-navy-200 text-xs"
+            title="Reclassify"
+          >
+            {TASK_TYPES.map((tt) => (
+              <option key={tt} value={tt}>
+                {tt === "milestone" ? "Milestone" : tt === "discussed" ? "Discussed" : "Assigned"}
+              </option>
+            ))}
+          </select>
           <div className="flex items-center gap-1">
             <User className="w-3.5 h-3.5 text-navy-500" />
             <select
